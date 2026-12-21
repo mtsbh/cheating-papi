@@ -103,4 +103,4 @@ Build a Windows installer with `npm run make`. The installer is written to `out/
 
 ## Credits
 
-Based on [Cheating Daddy](https://github.com/sohzm/cheating-daddy) by sohzm. See [LICENSE](LICENSE).
+Based on [Cheating Daddy](https://github.com/sohzm/cheating-daddy) by sohzm. See [LICENSE](LICENSE). Menu icons are [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) by Microsoft (MIT licence).

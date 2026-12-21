@@ -10,51 +10,27 @@ import { AICustomizeView } from '../views/AICustomizeView.js';
 import { FeedbackView } from '../views/FeedbackView.js';
 import { ModesView } from '../views/ModesView.js';
 import { PrepView } from '../views/PrepView.js';
+import { FLUENT_NAV } from './navIcons.js';
 
-// Sidebar icons: one colour per page, drawn as line icons on a tinted tile
-const svgIcon = body =>
-    html`<svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-    >
-        ${body}
-    </svg>`;
-const NAV_ICONS = {
-    main: { color: '96, 165, 250', svg: svgIcon(svg`<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />`) },
-    'ai-customize': {
-        color: '251, 191, 36',
-        svg: svgIcon(
-            svg`<rect x="2.5" y="7" width="19" height="13" rx="2" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /><path d="M2.5 13h19" />`
-        ),
-    },
-    prep: { color: '244, 114, 182', svg: svgIcon(svg`<circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" />`) },
-    modes: { color: '167, 139, 250', svg: svgIcon(svg`<path d="M12 2 2 7l10 5 10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" />`) },
-    history: {
-        color: '45, 212, 191',
-        svg: svgIcon(svg`<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /><path d="M8 13h8M8 17h5" />`),
-    },
-    customize: {
-        color: '148, 163, 184',
-        svg: svgIcon(
-            svg`<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" />`
-        ),
-    },
-    help: {
-        color: '74, 222, 128',
-        svg: svgIcon(svg`<circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" /><path d="M12 17.5h.01" />`),
-    },
+// Sidebar icons (Fluent UI): quiet grey outlines; the open page shows the filled icon, its bar and a faint wash in its own colour
+const NAV_COLORS = {
+    main: '96, 165, 250',
+    'ai-customize': '251, 191, 36',
+    prep: '244, 114, 182',
+    modes: '167, 139, 250',
+    history: '45, 212, 191',
+    customize: '148, 163, 184',
+    help: '74, 222, 128',
 };
-const navIcon = id => {
-    const icon = NAV_ICONS[id];
-    return icon ? html`<span class="nav-ico" style="--ic: ${icon.color}">${icon.svg}</span>` : '';
+const navIcon = (id, active) => {
+    const paths = FLUENT_NAV[id]?.[active ? 'filled' : 'regular'] || [];
+    return html`<span class="nav-ico"
+        ><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            ${paths.map(d => svg`<path d=${d} />`)}
+        </svg></span
+    >`;
 };
+const navStyle = id => `--ic: ${NAV_COLORS[id] || '124, 108, 255'}; --nav-c: rgb(${NAV_COLORS[id] || '124, 108, 255'})`;
 
 export class CheatingDaddyApp extends LitElement {
     static styles = css`
@@ -233,35 +209,32 @@ export class CheatingDaddyApp extends LitElement {
 
         .nav-item.active {
             color: var(--text-primary);
-            background: rgba(124, 108, 255, 0.14);
+            background: rgba(var(--ic, 124, 108, 255), 0.13);
             font-weight: var(--font-weight-semibold);
         }
 
         .nav-ico {
-            width: 26px;
-            height: 26px;
+            width: 22px;
+            height: 22px;
             flex: none;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            border-radius: 8px;
-            color: rgb(var(--ic));
-            background: rgba(var(--ic), 0.12);
-            box-shadow: inset 0 0 0 1px rgba(var(--ic), 0.22);
-            transition:
-                background 0.15s,
-                box-shadow 0.15s;
+            color: #8a8a99;
+            transition: color 0.15s;
         }
 
         .nav-item .nav-ico svg {
             color: inherit;
-            opacity: 0.95;
+            opacity: 1;
         }
 
-        .nav-item.active .nav-ico,
         .nav-item:hover .nav-ico {
-            background: rgba(var(--ic), 0.22);
-            box-shadow: inset 0 0 0 1px rgba(var(--ic), 0.45);
+            color: #c4c4d0;
+        }
+
+        .nav-item.active .nav-ico {
+            color: rgb(var(--ic));
         }
 
         .nav-emoji {
@@ -1120,10 +1093,11 @@ export class CheatingDaddyApp extends LitElement {
                         item => html`
                             <button
                                 class="nav-item ${this.currentView === item.id ? 'active' : ''}"
+                                style=${navStyle(item.id)}
                                 @click=${() => this.navigate(item.id)}
                                 title=${item.label}
                             >
-                                ${navIcon(item.id)} ${item.label}
+                                ${navIcon(item.id, this.currentView === item.id)} ${item.label}
                             </button>
                         `
                     )}
@@ -1150,10 +1124,11 @@ export class CheatingDaddyApp extends LitElement {
                     }
                     <button
                         class="nav-item ${this.currentView === helpItem.id ? 'active' : ''}"
+                        style=${navStyle(helpItem.id)}
                         @click=${() => this.navigate(helpItem.id)}
                         title=${helpItem.label}
                     >
-                        ${navIcon(helpItem.id)} ${helpItem.label}
+                        ${navIcon(helpItem.id, this.currentView === helpItem.id)} ${helpItem.label}
                     </button>
                 </div>
             </div>
