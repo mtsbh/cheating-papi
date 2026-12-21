@@ -32,7 +32,22 @@ Pick one on the Home page.
 
 Job Interview, Coding Interview, System Design Interview, Looking for Work, Salary & Offer Negotiation, Sales Call, Recruiting (I interview), Business Meeting, Team Meeting, Presentation, Negotiation, Lecture, Seminar (answers from my files only), Call Center / Support, Exam Assistant and **AI Annotation / Data Labeling** (rater and AI-trainer interviews, and guideline-based tasks: verdict first, reasons tied to the guideline, then a confidence line).
 
-You can also add your own modes and **skills**: reusable instructions you run from the overlay chat with `/name`. Skills can be imported from `SKILL.md` files.
+You can also add your own modes and **skills**: reusable instructions you run from the overlay chat with `/name`. Skills can be imported from `SKILL.md` files. Built in:
+
+| Skill       | What it does                                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| `/pitch`    | "Tell me about yourself" in 30-60 seconds, from About me and the job's CV      |
+| `/ask`      | 3 smart questions to ask the interviewer at the end                            |
+| `/stuck`    | When you don't know: an honest bridge, then your closest real experience       |
+| `/whyus`    | Why this company or role, specific to the job                                  |
+| `/salary`   | Answers a pay question from your Formalities range, or asks for theirs         |
+| `/weakness` | A real, non-critical weakness with what you do about it                        |
+| `/star`     | Turns an answer into a STAR story                                              |
+| `/code`     | Explains a coding solution out loud: idea, steps, complexity, edge cases, code |
+| `/rubric`   | AI annotation: rates a response against a rubric, verdict first                |
+| `/close`    | A short closing statement and a question about next steps                      |
+| `/humanize` | Rewrites text so it sounds like a person                                       |
+| `/eli5`     | Explains a topic very simply                                                   |
 
 ## Main window
 

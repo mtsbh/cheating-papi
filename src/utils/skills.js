@@ -29,6 +29,69 @@ const BUILTIN_SKILLS = [
         instructions: 'Explain the topic in very simple words with one everyday analogy. Max 80 words.',
         builtIn: true,
     },
+    {
+        name: 'pitch',
+        description: 'Tell me about yourself: a 30-60 second pitch for this job',
+        instructions:
+            'Write my spoken answer to "Tell me about yourself" for this job. Use only About me, the CV for this job and the job instructions. Present, past, future: who I am now and my strongest fit for this role, two concrete results with numbers from my CV, why I want this job. 90-140 words, first person, no list. Never invent experience.',
+        builtIn: true,
+    },
+    {
+        name: 'ask',
+        description: '3 smart questions to ask the interviewer',
+        instructions:
+            'Give me 3 short questions to ask the interviewer at the end, based on the job instructions and what was said in this call. One about the role and success in the first 90 days, one about the team or how work is done, one about the company or product. Nothing about salary or holidays. One line each.',
+        builtIn: true,
+    },
+    {
+        name: 'stuck',
+        description: "When I don't know: an honest bridge, then what I do know",
+        instructions:
+            "I don't know the full answer to the question. Write what I say: one honest sentence that I haven't done exactly that, then the closest real experience from my CV or About me, then how I would approach or learn it, step by step. 60-90 words, calm and confident. Never pretend I did something I didn't.",
+        builtIn: true,
+    },
+    {
+        name: 'rubric',
+        description: 'AI annotation: rate a response against a guideline or rubric',
+        instructions:
+            'Rate the AI response or task in the request (or on screen) against the guideline or rubric given. Start with the verdict in bold (score or pass/fail, or the better response for a comparison). Then 2-4 reasons, each tied to a named rubric point: accuracy, instruction following, helpfulness, safety, style. Name the most serious issue first. End with "Confidence: high/medium/low" and one line on what would change the verdict.',
+        builtIn: true,
+    },
+    {
+        name: 'salary',
+        description: 'Answer a salary or pay question',
+        instructions:
+            'Write my answer to the salary question. If Formalities in About me or the job instructions give my expected range, use it: give the range, anchored slightly high, and say it depends on the full package. If no range is given, ask politely for their budget range for the role first and say I am flexible for the right fit. 40-70 words. Never invent a number.',
+        builtIn: true,
+    },
+    {
+        name: 'weakness',
+        description: 'Answer "what is your weakness" honestly',
+        instructions:
+            'Write my answer to "What is your biggest weakness?". Pick a real, non-critical weakness that fits my CV or About me (not one the job needs most), give a short real example, then what I do about it now and the result. 60-90 words, honest, no fake weaknesses like "I work too hard".',
+        builtIn: true,
+    },
+    {
+        name: 'code',
+        description: 'Explain a coding solution out loud',
+        instructions:
+            'For the coding problem in the request or on screen, give what I say out loud: 1) the idea in one sentence, 2) the steps, 3) time and space complexity, 4) two edge cases. Then the code in one short block in the language shown or asked. Keep the spoken part under 80 words.',
+        builtIn: true,
+    },
+    {
+        name: 'whyus',
+        description: 'Why this company or this role',
+        instructions:
+            'Write my answer to "Why do you want to work here?" or "Why this role?". Use the job instructions and job description: one specific thing about the company or product, how my real experience fits what they need, and what I want to learn or build there. 60-90 words, first person, specific not generic.',
+        builtIn: true,
+    },
+    {
+        name: 'close',
+        description: 'A short closing statement at the end of the interview',
+        instructions:
+            'Write a short closing I say at the end of the interview: thank them, sum up in one sentence why I fit this role with one real result from my CV, say I am interested, and ask about the next steps. 40-60 words, warm and confident.',
+        builtIn: true,
+    },
 ];
 
 function skillsPath() {
