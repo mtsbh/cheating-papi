@@ -36,7 +36,7 @@ You can also add your own modes and **skills**: reusable instructions you run fr
 
 ## Main window
 
-<img src="docs/images/menu.png" alt="Sidebar menu with a coloured icon for each page" width="200" />
+<img src="docs/images/menu.png" alt="Sidebar menu: grey icons, the open page in its own colour" width="200" />
 
 - **Home:** pick the engine, the saved call setup and the profile, then start.
 - **Job Instructions:** one saved set per job: instructions, CV, profile, language and mode.
