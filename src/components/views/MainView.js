@@ -53,6 +53,24 @@ export class MainView extends LitElement {
             opacity: 0.5;
         }
 
+        /* Same logo and amber "Papi" as the menu title */
+        .page-title {
+            display: flex;
+            align-items: center;
+            gap: 0.3em;
+        }
+
+        .page-title .title-logo {
+            width: 1.5em;
+            height: 1.5em;
+            margin-right: 0.25em;
+            flex: none;
+        }
+
+        .page-title .brand-papi {
+            color: #fbbf24;
+        }
+
         .page-subtitle {
             font-size: var(--font-size-sm);
             color: var(--text-muted);
@@ -2275,13 +2293,17 @@ export class MainView extends LitElement {
                     this._mode === 'local'
                         ? html`
                               <div class="title-row">
-                                  <div class="page-title">Cheating Papi <span class="mode-suffix">Local AI</span></div>
+                                  <div class="page-title">
+                                      <img class="title-logo" src="assets/logo.png" alt="" />Cheating <span class="brand-papi">Papi</span>
+                                      <span class="mode-suffix">Local AI</span>
+                                  </div>
                                   <button class="help-btn" @click=${this._openLocalHelp} aria-label="Open Local AI help">${helpIcon}</button>
                               </div>
                           `
                         : html`
                               <div class="page-title">
-                                  Cheating Papi <span class="mode-suffix">${this._mode === 'fast' ? 'Fast' : 'Gemini Live'}</span>
+                                  <img class="title-logo" src="assets/logo.png" alt="" />Cheating <span class="brand-papi">Papi</span>
+                                  <span class="mode-suffix">${this._mode === 'fast' ? 'Fast' : 'Gemini Live'}</span>
                               </div>
                           `
                 }
