@@ -1,5 +1,8 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 
+// Chat layouts, picked on Home in Settings → Chat layout
+const CHAT_STYLES = ['cards', 'messenger', 'lanes', 'prompter'];
+
 export class AssistantView extends LitElement {
     static styles = css`
         :host {
@@ -92,6 +95,295 @@ export class AssistantView extends LitElement {
         .chat-msg.a > p:first-child > strong:first-child {
             font-size: 1.06em;
             color: #ffffff;
+        }
+
+        /* ── Chat styles: one colour per speaker everywhere ── */
+        .response-container.chat {
+            --c-them: 251, 191, 36;
+            --c-you: 96, 165, 250;
+            --c-screen: 45, 212, 191;
+            --c-ai: 167, 139, 250;
+        }
+        .sp-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            padding: 1px 8px 1px 6px;
+            border-radius: 100px;
+            line-height: 17px;
+        }
+        .sp-ico {
+            font-size: 11px;
+            text-transform: none;
+        }
+        .sp-them {
+            color: rgb(var(--c-them));
+            background: rgba(var(--c-them), 0.13);
+        }
+        .sp-you {
+            color: rgb(147, 197, 253);
+            background: rgba(var(--c-you), 0.15);
+        }
+        .sp-screen {
+            color: rgb(var(--c-screen));
+            background: rgba(var(--c-screen), 0.13);
+        }
+        .sp-ai {
+            color: rgb(196, 181, 253);
+            background: rgba(var(--c-ai), 0.15);
+        }
+        .sp-them-text {
+            color: rgb(var(--c-them));
+        }
+        .sp-you-text {
+            color: rgb(147, 197, 253);
+        }
+        .sp-screen-text {
+            color: rgb(var(--c-screen));
+        }
+        .sp-ai-text {
+            color: rgb(196, 181, 253);
+        }
+        .sp-them-bub {
+            background: rgba(var(--c-them), 0.09);
+            border: 1px solid rgba(var(--c-them), 0.3);
+        }
+        .sp-screen-bub {
+            background: rgba(var(--c-screen), 0.09);
+            border: 1px solid rgba(var(--c-screen), 0.3);
+        }
+        .sp-you-solid {
+            background: #2f6fd6;
+            border: 1px solid #3b7be6;
+            color: #fff;
+        }
+        .sp-ai-bub {
+            background: rgba(var(--c-ai), 0.13);
+            border: 1px solid rgba(var(--c-ai), 0.35);
+        }
+        .ans-body > :first-child,
+        .ans-body > .sp-tag + *,
+        .ans-body > .l-a-head + * {
+            margin-top: 0;
+        }
+        .ans-body > :last-child {
+            margin-bottom: 0;
+        }
+        .ans-body > p:first-of-type > strong:first-child {
+            color: #ffffff;
+        }
+        .ans-body.live,
+        .qa-card.live {
+            border-color: rgba(var(--c-ai), 0.7) !important;
+            box-shadow: 0 0 0 3px rgba(var(--c-ai), 0.12);
+        }
+
+        /* Cards */
+        .st-cards {
+            gap: 10px;
+        }
+        .qa-card {
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.015);
+        }
+        .qa-q {
+            padding: 8px 12px;
+            border-left: 3px solid;
+        }
+        .qa-q-text {
+            margin-top: 4px;
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+        .sp-them-edge {
+            border-left-color: rgb(var(--c-them));
+            background: rgba(var(--c-them), 0.06);
+        }
+        .sp-you-edge {
+            border-left-color: rgb(var(--c-you));
+            background: rgba(var(--c-you), 0.07);
+        }
+        .sp-screen-edge {
+            border-left-color: rgb(var(--c-screen));
+            background: rgba(var(--c-screen), 0.06);
+        }
+        .qa-a {
+            padding: 9px 12px 11px;
+            background: rgba(var(--c-ai), 0.07);
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .qa-a > .sp-tag {
+            margin-bottom: 5px;
+        }
+
+        /* Messenger */
+        .st-messenger {
+            gap: 10px;
+        }
+        .m-row {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+        .m-row.me {
+            justify-content: flex-end;
+        }
+        .m-av {
+            flex: none;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            padding: 0;
+        }
+        .m-col {
+            display: flex;
+            flex-direction: column;
+            max-width: 78%;
+            min-width: 0;
+        }
+        .m-col.wide {
+            max-width: 88%;
+        }
+        .m-row.me .m-col {
+            align-items: flex-end;
+        }
+        .m-name {
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            margin: 0 4px 3px;
+        }
+        .m-bub {
+            padding: 8px 12px;
+            border-radius: 14px 14px 14px 4px;
+            overflow-wrap: anywhere;
+        }
+        .m-row.me .m-bub {
+            border-radius: 14px 14px 4px 14px;
+        }
+
+        /* Lanes */
+        .st-lanes {
+            gap: 8px;
+        }
+        .l-q {
+            align-self: flex-start;
+            max-width: 75%;
+            padding: 7px 12px;
+            border-radius: 14px 14px 14px 4px;
+            margin-top: 6px;
+            font-size: 0.92em;
+        }
+        .l-q.me {
+            align-self: flex-end;
+            border-radius: 14px 14px 4px 14px;
+        }
+        .l-q .m-name {
+            margin: 0 0 2px;
+            opacity: 0.85;
+        }
+        .l-q.sp-them-bub .m-name {
+            color: rgb(var(--c-them));
+        }
+        .l-q.sp-screen-bub .m-name {
+            color: rgb(var(--c-screen));
+        }
+        .l-a {
+            padding: 9px 13px 11px;
+            border-radius: 12px;
+            background: rgba(var(--c-ai), 0.1);
+            border: 1px solid rgba(var(--c-ai), 0.38);
+        }
+        .l-a-head {
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            text-transform: uppercase;
+            color: rgb(196, 181, 253);
+            margin-bottom: 4px;
+        }
+
+        /* Prompter */
+        .st-prompter {
+            gap: 10px;
+        }
+        .p-q {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            color: var(--text-secondary);
+        }
+        .p-q .sp-tag {
+            flex: none;
+        }
+        .p-a {
+            padding: 14px 16px;
+            border-radius: 14px;
+            background: rgba(var(--c-ai), 0.11);
+            border: 1px solid rgba(var(--c-ai), 0.42);
+            font-size: 1.18em;
+            line-height: 1.55;
+        }
+        .p-earlier {
+            margin-top: 6px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.07);
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+        .p-item summary {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            list-style: none;
+            cursor: pointer;
+            padding: 5px 6px;
+            border-radius: 8px;
+            color: var(--text-secondary);
+            font-size: 0.9em;
+        }
+        .p-item summary::-webkit-details-marker {
+            display: none;
+        }
+        .p-item summary:hover {
+            background: rgba(255, 255, 255, 0.04);
+        }
+        .p-item summary .sp-tag {
+            flex: none;
+        }
+        .p-line {
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .p-line b {
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+        .p-item[open] summary .p-line {
+            white-space: normal;
+        }
+        .p-full {
+            margin: 4px 0 8px 6px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(var(--c-ai), 0.08);
+            border: 1px solid rgba(var(--c-ai), 0.25);
         }
 
         /* ── Chat view ── */
@@ -1582,6 +1874,11 @@ export class AssistantView extends LitElement {
         localStorage.setItem('cd.view', on ? 'chat' : 'single');
     }
 
+    get _chatStyle() {
+        const style = localStorage.getItem('cd.chatStyle');
+        return CHAT_STYLES.includes(style) ? style : 'cards';
+    }
+
     _escape(text) {
         return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     }
@@ -1596,23 +1893,99 @@ export class AssistantView extends LitElement {
         </div>`;
     }
 
+    _speaker(r) {
+        if (r.kind === 'typed') return { key: 'you', label: 'You', icon: '⌨' };
+        if (r.kind === 'action' || r.kind === 'followup') return { key: 'you', label: 'Follow-up', icon: '↩' };
+        if (r.kind === 'vision') return { key: 'screen', label: 'Screen', icon: '🖥' };
+        return { key: 'them', label: 'Interviewer', icon: '🎤' };
+    }
+
+    _answerBody(r) {
+        const waiting = { waiting: 'Queued...', generating: 'Thinking...', incomplete: 'Stopped before the end' };
+        const answer = (r.answer || '').replace(/\s*>>>[^\n]*$/, '').trim();
+        if (answer) {
+            let body = this.renderMarkdown(answer);
+            if (r.unsupported?.length && r.state === 'answered')
+                body += `<div class="chat-check" title="These words are not in your About me, CV or instructions. Check them before you say them.">⚠ Not in your CV: ${this._escape(r.unsupported.join(', '))}</div>`;
+            return body;
+        }
+        if (r.state === 'to_answer') return `<button class="chip chat-answer" data-answer="${this._escape(r.id)}">Answer</button>`;
+        return `<span class="chat-wait">${waiting[r.state] || '...'}</span>`;
+    }
+
+    _tag(sp) {
+        return `<span class="sp-tag sp-${sp.key}"><span class="sp-ico">${sp.icon}</span>${sp.label}</span>`;
+    }
+
+    _snippet(r) {
+        const text = (r.answer || '')
+            .replace(/\s*>>>[^\n]*$/, '')
+            .replace(/```[\s\S]*?```/g, ' [code] ')
+            .replace(/[*_#`>|-]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return this._escape(text.length > 90 ? text.slice(0, 90) + '…' : text || '…');
+    }
+
     _chatHtml() {
         const items = this._requests.filter(r => r.question || r.answer);
-        if (!items.length) return '<div class="chat-empty">Questions and answers will appear here as a chat.</div>';
-        const waiting = { waiting: 'Queued...', generating: 'Thinking...', incomplete: 'Stopped before the end' };
-        return `<div class="chat-list">${items
+        if (!items.length) return '<div class="chat-empty">Questions and answers will appear here.</div>';
+        const live = r => (r.state === 'generating' ? 'live' : '');
+        const q = r => this._escape(r.question);
+        const style = this._chatStyle;
+
+        if (style === 'messenger') {
+            return `<div class="chat-list st-messenger">${items
+                .map(r => {
+                    const sp = this._speaker(r);
+                    const ask =
+                        sp.key === 'you'
+                            ? `<div class="m-row me"><div class="m-col"><div class="m-name sp-you-text">${sp.label}</div><div class="m-bub sp-you-solid">${q(r)}</div></div></div>`
+                            : `<div class="m-row"><div class="m-av sp-${sp.key}">${sp.icon}</div><div class="m-col"><div class="m-name sp-${sp.key}-text">${sp.label}</div><div class="m-bub sp-${sp.key}-bub">${q(r)}</div></div></div>`;
+                    return `${ask}<div class="m-row"><div class="m-av sp-ai">✦</div><div class="m-col wide"><div class="m-name sp-ai-text">AI</div><div class="m-bub sp-ai-bub ans-body ${live(r)}">${this._answerBody(r)}</div></div></div>`;
+                })
+                .join('')}</div>`;
+        }
+
+        if (style === 'lanes') {
+            return `<div class="chat-list st-lanes">${items
+                .map(r => {
+                    const sp = this._speaker(r);
+                    const side = sp.key === 'you' ? 'me' : '';
+                    const bub = sp.key === 'you' ? 'sp-you-solid' : `sp-${sp.key}-bub`;
+                    return `<div class="l-q ${side} ${bub}"><div class="m-name">${sp.icon} ${sp.label}</div>${q(r)}</div>
+                        <div class="l-a ans-body ${live(r)}"><div class="l-a-head">✦ Suggested answer</div>${this._answerBody(r)}</div>`;
+                })
+                .join('')}</div>`;
+        }
+
+        if (style === 'prompter') {
+            const latest = items[items.length - 1];
+            const earlier = items.slice(0, -1).reverse();
+            return `<div class="chat-list st-prompter">
+                <div class="p-q">${this._tag(this._speaker(latest))}<span>${q(latest)}</span></div>
+                <div class="p-a ans-body ${live(latest)}">${this._answerBody(latest)}</div>
+                ${
+                    earlier.length
+                        ? `<div class="p-earlier">Earlier</div>${earlier
+                              .map(
+                                  r =>
+                                      `<details class="p-item" data-id="${this._escape(r.id)}"${this._openEarlier?.has(r.id) ? ' open' : ''}><summary>${this._tag(this._speaker(r))}<span class="p-line"><b>${q(r)}</b> → ${this._snippet(r)}</span></summary><div class="p-full ans-body">${this._answerBody(r)}</div></details>`
+                              )
+                              .join('')}`
+                        : ''
+                }
+            </div>`;
+        }
+
+        // cards (default)
+        return `<div class="chat-list st-cards">${items
             .map(r => {
-                const who = { typed: 'You', vision: 'Screen', action: 'Follow-up', followup: 'Follow-up' }[r.kind] || 'Them';
-                const answer = (r.answer || '').replace(/\s*>>>[^\n]*$/, '').trim();
-                let body;
-                if (answer) {
-                    body = this.renderMarkdown(answer);
-                    if (r.unsupported?.length && r.state === 'answered')
-                        body += `<div class="chat-check" title="These words are not in your About me, CV or instructions. Check them before you say them.">⚠ Not in your CV: ${this._escape(r.unsupported.join(', '))}</div>`;
-                } else if (r.state === 'to_answer') body = `<button class="chip chat-answer" data-answer="${this._escape(r.id)}">Answer</button>`;
-                else body = `<span class="chat-wait">${waiting[r.state] || '...'}</span>`;
-                return `<div class="chat-msg q"><div class="chat-who">${who}</div>${this._escape(r.question)}</div>
-                    <div class="chat-msg a ${r.state === 'generating' ? 'live' : ''}">${body}</div>`;
+                const sp = this._speaker(r);
+                return `<div class="qa-card ${live(r)}">
+                    <div class="qa-q sp-${sp.key}-edge">${this._tag(sp)}<div class="qa-q-text">${q(r)}</div></div>
+                    <div class="qa-a ans-body"><span class="sp-tag sp-ai"><span class="sp-ico">✦</span>Answer</span>${this._answerBody(r)}</div>
+                </div>`;
             })
             .join('')}</div>`;
     }
@@ -1623,6 +1996,8 @@ export class AssistantView extends LitElement {
             // Stay pinned to the newest message unless the user scrolled up to read
             const pinned = container.scrollHeight - container.scrollTop - container.clientHeight < 80 || !container.classList.contains('chat');
             container.classList.add('chat');
+            // Keep folded Prompter items that the user opened open across redraws
+            this._openEarlier = new Set([...container.querySelectorAll('details.p-item[open]')].map(d => d.dataset.id));
             container.innerHTML = this._chatHtml();
             this.renderDiagrams(container);
             if (!container._chatClicks) {
@@ -1746,7 +2121,13 @@ export class AssistantView extends LitElement {
                               <span class="chip-group">
                                   <span class="view-switch" title="How answers are shown">
                                       <button class="${this._chatView ? 'on' : ''}" @click=${() => this.setChatView(true)}>Chat</button>
-                                      <button class="${this._chatView ? '' : 'on'}" @click=${() => this.setChatView(false)}>Single</button>
+                                      <button
+                                          class="${this._chatView ? '' : 'on'}"
+                                          title="One answer at a time"
+                                          @click=${() => this.setChatView(false)}
+                                      >
+                                          Single
+                                      </button>
                                   </span>
                                   <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
                                       Requests${this._requests.length ? ` (${this._requests.length})` : ''}

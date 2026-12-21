@@ -1465,6 +1465,11 @@ export class MainView extends LitElement {
         return this._catalog.find(p => p.id === id);
     }
 
+    _chatLayout() {
+        const v = localStorage.getItem('cd.chatStyle') || this._pref('chatStyle', 'cards');
+        return ['cards', 'messenger', 'lanes', 'prompter'].includes(v) ? v : 'cards';
+    }
+
     _pref(key, fallback = '') {
         const value = this._prefs[key];
         return value === undefined || value === null ? fallback : value;
@@ -1829,6 +1834,24 @@ export class MainView extends LitElement {
                                     )}
                                 </select>
                                 <div class="form-hint">Only sends when the screen changed, and only answers if it sees a question.</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Chat layout</label>
+                                <select
+                                    .value=${this._chatLayout()}
+                                    @change=${e => {
+                                        localStorage.setItem('cd.chatStyle', e.target.value);
+                                        this._setPref('chatStyle', e.target.value);
+                                    }}
+                                >
+                                    ${[
+                                        ['cards', 'Cards: each question and its answer together'],
+                                        ['messenger', 'Messenger: bubbles with avatars, you on the right'],
+                                        ['lanes', 'Lanes: interviewer left, you right, answers full width'],
+                                        ['prompter', 'Prompter: newest answer large, earlier ones folded'],
+                                    ].map(([v, l]) => html`<option value=${v} ?selected=${this._chatLayout() === v}>${l}</option>`)}
+                                </select>
+                                <div class="form-hint">How the overlay's Chat view is drawn. Each speaker keeps one colour.</div>
                             </div>
                             <div class="form-group">
                                 <label class="form-label">Translate button language</label>
