@@ -1,52 +1,97 @@
-<img width="1299" height="424" alt="cd (1)" src="https://github.com/user-attachments/assets/b25fff4d-043d-4f38-9985-f832ae0d0f6e" />
+# Cheating Daddy (fork)
 
-> [!NOTE]  
-> Use latest MacOS and Windows version, older versions have limited support
+A real-time AI assistant for interviews, calls and meetings. It listens to the call and to your microphone, reads your screen when you want it to, and shows short answers in an always-on-top overlay.
 
-> [!NOTE]  
-> During testing it wont answer if you ask something, you need to simulate interviewer asking question, which it will answer
+This is a fork of [sohzm/cheating-daddy](https://github.com/sohzm/cheating-daddy). The original uses Gemini Live. This fork adds a faster engine that works with free AI providers, your CVs and job instructions, notes after each call, new chat layouts and a redesigned interface. The sections below describe this fork.
 
-A real-time AI assistant that provides contextual help during video calls, interviews, presentations, and meetings using screen capture and audio analysis.
+> [!NOTE]
+> Built and tested on Windows. macOS and Linux code from the original is still here, but this fork has not been tested on them.
 
-## Features
+<img src="docs/images/menu.png" alt="Sidebar menu" width="200" align="right" />
 
-- **Live AI Assistance**: Real-time help powered by Google Gemini 2.0 Flash Live
-- **Screen & Audio Capture**: Analyzes what you see and hear for contextual responses
-- **Multiple Profiles**: Interview, Sales Call, Business Meeting, Presentation, Negotiation
-- **Transparent Overlay**: Always-on-top window that can be positioned anywhere
-- **Click-through Mode**: Make window transparent to clicks when needed
-- **Cross-platform**: Works on macOS, Windows, and Linux (kinda, dont use, just for testing rn)
+## What it does
 
-## Setup
+- **Answers while you talk.** It hears the other side (system audio, shown as "Them") and you (microphone, "You") on separate channels, turns speech into text, spots questions and answers them one by one.
+- **Reads your screen.** Take a screenshot or select a region, or turn on **Monitor screen** in the overlay: it checks the screen every 15 s to 5 min and answers only when it sees a question or task. This works even when nobody is speaking.
+- **Uses your own material.** **About me** holds what is true for every call. Your CV files are added there, and each CV can have its own highlights. Each saved **Job Instructions** set keeps its own CV, profile, language and Honest / Confident mode, and loading a set switches all of them.
+- **Stays honest.** Answers are grounded in your CV and About me. Words that are not in your material are flagged with "Not in your CV" so you can check them before you say them.
+- **Takes notes.** After a session you get notes in the profile's format, the transcript, the answers and the screen answers. You can edit, regenerate, tag, pin, export (Markdown, text, JSON, PDF, email) and ask questions over past sessions. Stories you told in a call can be added to About me.
+- **Prepares you.** Rehearse questions, get a role insight from a job ad, research a company, and let the AI write job instructions from a job ad.
 
-1. **Get a Gemini API Key**: Visit [Google AI Studio](https://aistudio.google.com/apikey)
-2. **Install Dependencies**: `npm install`
-3. **Run the App**: `npm start`
+## Engines
 
-## Usage
+Pick one on the Home page.
 
-1. Enter your Gemini API key in the main window
-2. Choose your profile and language in settings
-3. Click "Start Session" to begin
-4. Position the window using keyboard shortcuts
-5. The AI will provide real-time assistance based on your screen and what interview asks
+| Engine                   | What it uses                                                                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Fast mode** (default)  | Speech-to-text and answers from the AI provider you choose: Groq, Cerebras, OpenRouter, Google Gemini API, Mistral, OpenAI, Anthropic Claude, Ollama (local), Deepgram (speech only) or any OpenAI-compatible server. Several have free tiers. |
+| **Local AI**             | Whisper and a llama.cpp model downloaded and run on this computer.                                                                                                                                                                             |
+| **Gemini Live (legacy)** | The original engine, with a Gemini API key.                                                                                                                                                                                                    |
 
-## Keyboard Shortcuts
+## Profiles
 
-- **Window Movement**: `Ctrl/Cmd + Arrow Keys` - Move window
-- **Click-through**: `Ctrl/Cmd + M` - Toggle mouse events
-- **Close/Back**: `Ctrl/Cmd + \` - Close window or go back
-- **Send Message**: `Enter` - Send text to AI
+Job Interview, Coding Interview, System Design Interview, Looking for Work, Salary & Offer Negotiation, Sales Call, Recruiting (I interview), Business Meeting, Team Meeting, Presentation, Negotiation, Lecture, Seminar (answers from my files only), Call Center / Support, Exam Assistant and **AI Annotation / Data Labeling** (rater and AI-trainer interviews, and guideline-based tasks: verdict first, reasons tied to the guideline, then a confidence line).
 
-## Audio Capture
+You can also add your own modes and **skills**: reusable instructions you run from the overlay chat with `/name`. Skills can be imported from `SKILL.md` files.
 
-- **macOS**: [SystemAudioDump](https://github.com/Mohammed-Yasin-Mulla/Sound) for system audio
-- **Windows**: Loopback audio capture
-- **Linux**: Microphone input
+## Overlay
 
-## Requirements
+<br clear="right" />
 
-- Electron-compatible OS (macOS, Windows, Linux)
-- Gemini API key
-- Screen recording permissions
-- Microphone/audio permissions
+The overlay buttons are grouped and colour-coded:
+
+- **Answer:** answer now.
+- **Rewrite:** Shorter, Longer, Simpler, Follow-ups and Translate.
+- **Screen:** Region screenshot and Monitor screen.
+- **Voice:** Ask by voice and Pause.
+- **Views:** Chat or Single, Requests, Actions and Notepad.
+
+In the Chat view each speaker keeps one colour: the interviewer is amber, you are blue, the screen is teal and the AI is purple. Choose one of four chat layouts in **Settings → Appearance → Chat layout**. The preview below it shows the layout you pick.
+
+| Cards                                       | Messenger                                                       |
+| ------------------------------------------- | --------------------------------------------------------------- |
+| ![Cards layout](docs/images/chat-cards.png) | ![Messenger layout](docs/images/chat-messenger.png)             |
+| Each question and its answer in one card.   | Chat bubbles with avatars. Only your messages are on the right. |
+
+| Lanes                                                          | Prompter                                                          |
+| -------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ![Lanes layout](docs/images/chat-lanes.png)                    | ![Prompter layout](docs/images/chat-prompter.png)                 |
+| Interviewer on the left, you on the right, answers full width. | The newest answer is large. Earlier ones fold into one line each. |
+
+## Keyboard shortcuts (Windows)
+
+All shortcuts can be changed in Settings. On macOS, Ctrl is Cmd, and moving the window uses Alt.
+
+| Action                  | Shortcut                                |
+| ----------------------- | --------------------------------------- |
+| Move the window         | `Ctrl + Arrow keys`                     |
+| Show or hide the window | `Ctrl + \`                              |
+| Click-through on or off | `Ctrl + M`                              |
+| Answer now              | `Ctrl + Alt + Enter`                    |
+| Region screenshot       | `Ctrl + Shift + Enter`                  |
+| Push to talk            | `Ctrl + Shift + Space`                  |
+| Quick ask               | `Ctrl + Shift + K`                      |
+| Previous / next answer  | `Ctrl + [` / `Ctrl + ]`                 |
+| Scroll the answer       | `Ctrl + Shift + Up / Down`              |
+| Window opacity          | `Ctrl + Shift + ,` / `Ctrl + Shift + .` |
+| Emergency erase         | `Ctrl + Shift + E`                      |
+
+## Privacy
+
+- Your CVs, About me, job instructions, notes and memory are stored on this computer, in `%APPDATA%\cheating-daddy-config` on Windows.
+- Text and audio are sent only to the AI provider you choose. With Local AI or Ollama they stay on this computer.
+- Past sessions are searched on this computer, offline by default. They are used only when a question refers to an earlier call ("last time", "your previous interview").
+- Old sessions can be deleted automatically (Settings → Delete sessions automatically).
+
+## Run from source
+
+```
+npm install
+npm start
+```
+
+Build a Windows installer with `npm run make`. The installer is written to `out/make/squirrel.windows/x64/`.
+
+## Credits
+
+Based on [Cheating Daddy](https://github.com/sohzm/cheating-daddy) by sohzm. See [LICENSE](LICENSE).
