@@ -197,6 +197,7 @@ export class HistoryView extends LitElement {
                 justify-content: flex-end;
             }
 
+            .message-row.them,
             .message-row.ai,
             .message-row.screen {
                 justify-content: flex-start;
@@ -223,9 +224,10 @@ export class HistoryView extends LitElement {
                 opacity: 0.5;
             }
 
+            /* Same speaker colours as the overlay chat: you on the right, everyone else on the left */
             .message-row.user .message {
-                background: var(--accent);
-                color: var(--bg-app);
+                background: #2f6fd6;
+                color: #fff;
                 border-bottom-right-radius: 4px;
             }
 
@@ -233,18 +235,53 @@ export class HistoryView extends LitElement {
                 text-align: right;
             }
 
-            .message-row.ai .message {
-                background: var(--bg-elevated);
+            .message-row.them .message,
+            .message-row.ai .message,
+            .message-row.screen .message {
                 color: var(--text-primary);
                 border: 1px solid var(--border);
                 border-bottom-left-radius: 4px;
             }
 
+            .message-row.them .message {
+                background: rgba(251, 191, 36, 0.1);
+                border-color: rgba(251, 191, 36, 0.35);
+            }
+
+            .message-row.ai .message {
+                background: rgba(167, 139, 250, 0.1);
+                border-color: rgba(167, 139, 250, 0.35);
+            }
+
             .message-row.screen .message {
-                background: var(--bg-elevated);
-                color: var(--text-primary);
-                border: 1px solid var(--border);
-                border-bottom-left-radius: 4px;
+                background: rgba(45, 212, 191, 0.1);
+                border-color: rgba(45, 212, 191, 0.35);
+            }
+
+            .who {
+                display: block;
+                font-size: 10px;
+                font-weight: 600;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+                margin-bottom: 2px;
+            }
+
+            .message-row.them .who {
+                color: rgb(251, 191, 36);
+            }
+
+            .message-row.ai .who {
+                color: rgb(167, 139, 250);
+            }
+
+            .message-row.screen .who {
+                color: rgb(45, 212, 191);
+            }
+
+            .message-row.user .who {
+                color: rgba(255, 255, 255, 0.85);
+                text-align: right;
             }
 
             .context-row {
@@ -823,7 +860,7 @@ export class HistoryView extends LitElement {
     collectConversation(session) {
         const messages = [];
         (session.conversationHistory || []).forEach(turn => {
-            if (turn.transcription) messages.push({ type: 'user', content: turn.transcription, timestamp: turn.timestamp });
+            if (turn.transcription) messages.push({ type: 'them', content: turn.transcription, timestamp: turn.timestamp });
             if (turn.ai_response) messages.push({ type: 'ai', content: turn.ai_response, timestamp: turn.timestamp });
         });
         return messages;
@@ -965,9 +1002,10 @@ export class HistoryView extends LitElement {
                 </div>
                 ${transcript.map(
                     entry => html`
-                        <div class="message-row ${entry.speaker === 'you' ? 'ai' : 'user'}">
+                        <div class="message-row ${entry.speaker === 'you' ? 'user' : 'them'}">
                             <div class="message">
-                                <div class="message-body"><strong>${this.speaker(s, entry.speaker)}:</strong> ${entry.text}</div>
+                                <span class="who">${this.speaker(s, entry.speaker)}</span>
+                                <div class="message-body">${entry.text}</div>
                                 <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
                             </div>
                         </div>
@@ -983,6 +1021,7 @@ export class HistoryView extends LitElement {
                 msg => html`
                     <div class="message-row ${msg.type}">
                         <div class="message">
+                            <span class="who">${msg.type === 'ai' ? 'AI' : 'Heard'}</span>
                             <div class="message-body">${msg.content}</div>
                             <div class="message-meta">${this.formatTime(msg.timestamp)}</div>
                         </div>
@@ -998,6 +1037,7 @@ export class HistoryView extends LitElement {
                 entry => html`
                     <div class="message-row screen">
                         <div class="message">
+                            <span class="who">Screen answer</span>
                             <div class="message-body">${entry.response || ''}</div>
                             <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
                         </div>

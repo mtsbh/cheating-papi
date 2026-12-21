@@ -758,6 +758,27 @@ export class CustomizeView extends LitElement {
                             ${this.getThemes().map(theme => html`<option value=${theme.value}>${theme.name}</option>`)}
                         </select>
                     </div>
+                    <div class="form-group">
+                        <label class="form-label">Chat layout</label>
+                        <select
+                            class="control"
+                            .value=${localStorage.getItem('cd.chatStyle') || 'cards'}
+                            @change=${e => {
+                                localStorage.setItem('cd.chatStyle', e.target.value);
+                                cheatingDaddy.storage.updatePreference('chatStyle', e.target.value);
+                            }}
+                        >
+                            ${[
+                                ['cards', 'Cards: each question and its answer together'],
+                                ['messenger', 'Messenger: bubbles with avatars, you on the right'],
+                                ['lanes', 'Lanes: interviewer left, you right, answers full width'],
+                                ['prompter', 'Prompter: newest answer large, earlier ones folded'],
+                            ].map(
+                                ([v, l]) =>
+                                    html`<option value=${v} ?selected=${(localStorage.getItem('cd.chatStyle') || 'cards') === v}>${l}</option>`
+                            )}
+                        </select>
+                    </div>
                     <div class="form-group slider-wrap">
                         <div class="slider-header">
                             <label class="form-label">Background Transparency</label>
