@@ -7,8 +7,6 @@ This is a fork of [sohzm/cheating-daddy](https://github.com/sohzm/cheating-daddy
 > [!NOTE]
 > Built and tested on Windows. macOS and Linux code from the original is still here, but this fork has not been tested on them.
 
-<img src="docs/images/menu.png" alt="Sidebar menu" width="200" align="right" />
-
 ## What it does
 
 - **Answers while you talk.** It hears the other side (system audio, shown as "Them") and you (microphone, "You") on separate channels, turns speech into text, spots questions and answers them one by one.
@@ -34,9 +32,18 @@ Job Interview, Coding Interview, System Design Interview, Looking for Work, Sala
 
 You can also add your own modes and **skills**: reusable instructions you run from the overlay chat with `/name`. Skills can be imported from `SKILL.md` files.
 
-## Overlay
+## Main window
 
-<br clear="right" />
+<img src="docs/images/menu.png" alt="Sidebar menu with a coloured icon for each page" width="200" />
+
+- **Home:** pick the engine, the saved call setup and the profile, then start.
+- **Job Instructions:** one saved set per job: instructions, CV, profile, language and mode.
+- **About me & Prep:** your general facts, CV files with highlights per CV, Rehearse, Role insight and Company research.
+- **Modes & Skills:** built-in and your own modes, and skills.
+- **Notes:** past sessions with notes, transcript and answers.
+- **Settings:** audio, language, appearance and chat layout, window and shortcuts.
+
+## Overlay
 
 The overlay buttons are grouped and colour-coded:
 
