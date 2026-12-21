@@ -264,10 +264,28 @@ export class CheatingDaddyApp extends LitElement {
             background: var(--nav-c, var(--accent));
         }
 
+        .sidebar-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand-logo {
+            width: 30px;
+            height: 30px;
+            flex: none;
+        }
+
         .sidebar-brand h1 {
             color: var(--text-primary);
-            font-size: 15px;
+            font-size: 16px;
             font-weight: 700;
+            margin: 0;
+        }
+
+        /* Same amber as the logo's moustache */
+        .brand-papi {
+            color: #fbbf24;
         }
 
         .nav-item svg {
@@ -1086,7 +1104,8 @@ export class CheatingDaddyApp extends LitElement {
         return html`
             <div class="sidebar ${this._isLiveMode() ? 'hidden' : ''}">
                 <div class="sidebar-brand">
-                    <h1>Cheating Papi</h1>
+                    <img class="brand-logo" src="assets/logo.png" alt="" />
+                    <h1>Cheating <span class="brand-papi">Papi</span></h1>
                 </div>
                 <nav class="sidebar-nav">
                     ${items.map(
