@@ -124,20 +124,20 @@ export class AssistantView extends LitElement {
         }
 
         .chat-msg.q {
-            align-self: flex-start;
+            align-self: flex-end;
             margin-top: 6px;
             background: rgba(110, 168, 255, 0.08);
             border: 1px solid rgba(110, 168, 255, 0.2);
-            border-bottom-left-radius: 4px;
+            border-bottom-right-radius: 4px;
             color: var(--text-secondary);
             font-size: 0.86em;
         }
 
         .chat-msg.a {
-            align-self: flex-end;
+            align-self: flex-start;
             background: linear-gradient(135deg, rgba(124, 108, 255, 0.16), rgba(91, 140, 255, 0.1));
             border: 1px solid rgba(124, 108, 255, 0.32);
-            border-bottom-right-radius: 4px;
+            border-bottom-left-radius: 4px;
         }
 
         .chat-msg.a.live {
@@ -774,6 +774,60 @@ export class AssistantView extends LitElement {
             background: rgba(239, 68, 68, 0.12);
         }
 
+        /* Button groups: a soft tint and border per group (answer, rewrite, screen, voice, actions) */
+        .chip.g-answer {
+            --g: 96, 165, 250;
+        }
+        .chip.g-rewrite {
+            --g: 167, 139, 250;
+        }
+        .chip.g-screen {
+            --g: 45, 212, 191;
+        }
+        .chip.g-voice {
+            --g: 251, 191, 36;
+        }
+        .chip.g-action {
+            --g: 74, 222, 128;
+        }
+        .chip[class*='g-'] {
+            background: rgba(var(--g), 0.07);
+            border-color: rgba(var(--g), 0.28);
+            color: rgba(var(--g), 0.95);
+        }
+        .chip[class*='g-']:hover {
+            background: rgba(var(--g), 0.14);
+            border-color: rgba(var(--g), 0.5);
+            color: var(--text-primary);
+        }
+        .chip[class*='g-'].primary,
+        .chip[class*='g-'].on {
+            background: rgba(var(--g), 0.2);
+            border-color: rgba(var(--g), 0.65);
+            color: var(--text-primary);
+        }
+        .chip[class*='g-'].recording {
+            background: rgba(239, 68, 68, 0.14);
+            border-color: rgba(239, 68, 68, 0.6);
+            color: #fca5a5;
+        }
+        .live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgb(45, 212, 191);
+            box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.6);
+            animation: live-pulse 1.6s ease-out infinite;
+        }
+        @keyframes live-pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.6);
+            }
+            100% {
+                box-shadow: 0 0 0 6px rgba(45, 212, 191, 0);
+            }
+        }
+
         .input-bar {
             padding: 10px var(--space-md) 14px;
             gap: 8px;
@@ -852,13 +906,14 @@ export class AssistantView extends LitElement {
         _customButtons: { state: true },
         _showNotepad: { state: true },
         _showMore: { state: true },
+        _monitorOn: { state: true },
     };
 
     constructor() {
         super();
         this._requests = [];
         this._showRequests = false;
-        // Chat view (questions left, answers right) is the default in Fast mode; the choice is remembered
+        // Chat view (questions right, answers left, like a messenger) is the default in Fast mode; the choice is remembered
         // (new key: the old single "Chat" chip was easy to switch off by accident)
         this._chatView = localStorage.getItem('cd.view') !== 'single';
         this._viewRequestId = null;
@@ -870,6 +925,8 @@ export class AssistantView extends LitElement {
         this._customButtons = [];
         this._showNotepad = false;
         this._showMore = false;
+        this._monitorOn = !!window.cheatingDaddy?.isAutoScreenshotsOn?.();
+        this._monitorInterval = '30';
         this._notepad = '';
         this.transcript = [];
         this.providerMode = 'fast';
@@ -881,6 +938,8 @@ export class AssistantView extends LitElement {
             .getPreferences()
             .then(prefs => {
                 this._translateLanguage = prefs.translateLanguage || '';
+                const interval = String(prefs.autoScreenshotInterval || 'off');
+                if (interval !== 'off') this._monitorInterval = interval;
                 this._useTranscript = prefs.useTranscriptInAsk !== false;
                 this._customButtons = Array.isArray(prefs.customButtons) ? prefs.customButtons.filter(b => b && b.label && b.prompt) : [];
             })
@@ -1065,6 +1124,9 @@ export class AssistantView extends LitElement {
 
     connectedCallback() {
         super.connectedCallback();
+        this._onMonitorChange = e => (this._monitorOn = !!e.detail?.on);
+        window.addEventListener('cd-auto-screenshots', this._onMonitorChange);
+        this._monitorOn = !!window.cheatingDaddy?.isAutoScreenshotsOn?.();
 
         if (window.require) {
             const { ipcRenderer } = window.require('electron');
@@ -1124,6 +1186,7 @@ export class AssistantView extends LitElement {
 
     disconnectedCallback() {
         super.disconnectedCallback();
+        window.removeEventListener('cd-auto-screenshots', this._onMonitorChange);
         this._stopWaveformAnimation();
         (this._unsubs || []).forEach(off => off());
         this._unsubs = [];
@@ -1257,6 +1320,18 @@ export class AssistantView extends LitElement {
         this._viewRequestId = null;
         const result = await cheatingDaddy.api.invoke('fast-action', { kind, instruction });
         if (!result.success) cheatingDaddy.setStatus('Error: ' + result.error);
+    }
+
+    // Screen monitor: read the screen on a timer and answer any question shown, no speech needed.
+    // Uses the interval chosen on Home (30 s when that is Off); the Home setting itself is not changed.
+    toggleMonitor() {
+        if (cheatingDaddy.isAutoScreenshotsOn()) {
+            cheatingDaddy.stopAutoScreenshots();
+            cheatingDaddy.setStatus('Screen monitor off');
+        } else if (cheatingDaddy.startAutoScreenshots(this._monitorInterval, { checkNow: true })) {
+            cheatingDaddy.setStatus(`Watching screen every ${this._monitorInterval} s`);
+        }
+        this._monitorOn = cheatingDaddy.isAutoScreenshotsOn();
     }
 
     async togglePause() {
@@ -1589,20 +1664,20 @@ export class AssistantView extends LitElement {
         const transform = kind => () => cheatingDaddy.transformLastResponse(kind);
         return html`
             <div class="quick-actions">
-                ${isFast ? html`<button class="chip primary" title="Answer what was just said (Ctrl+Alt+Enter)" @click=${() => cheatingDaddy.answerNow()}>Answer</button>` : ''}
+                ${isFast ? html`<button class="chip primary g-answer" title="Answer what was just said (Ctrl+Alt+Enter)" @click=${() => cheatingDaddy.answerNow()}>Answer</button>` : ''}
                 ${
                     hasAnswer
                         ? html`
-                              <button class="chip" @click=${transform('shorter')}>Shorter</button>
-                              <button class="chip" @click=${transform('longer')}>Longer</button>
-                              <button class="chip" @click=${transform('simpler')}>Simpler</button>
-                              <button class="chip" @click=${transform('followups')}>Follow-ups</button>
-                              ${this._translateLanguage ? html`<button class="chip" @click=${transform('translate')}>→ ${this._translateLanguage}</button>` : ''}
+                              <button class="chip g-rewrite" @click=${transform('shorter')}>Shorter</button>
+                              <button class="chip g-rewrite" @click=${transform('longer')}>Longer</button>
+                              <button class="chip g-rewrite" @click=${transform('simpler')}>Simpler</button>
+                              <button class="chip g-rewrite" @click=${transform('followups')}>Follow-ups</button>
+                              ${this._translateLanguage ? html`<button class="chip g-rewrite" @click=${transform('translate')}>→ ${this._translateLanguage}</button>` : ''}
                           `
                         : ''
                 }
                 <button
-                    class="chip"
+                    class="chip g-screen"
                     title="Select a screen region to analyze (Ctrl+Shift+Enter)"
                     @click=${() => cheatingDaddy.captureRegionScreenshot()}
                 >
@@ -1611,7 +1686,22 @@ export class AssistantView extends LitElement {
                 ${
                     isFast
                         ? html`<button
-                              class="chip ${this.pushToTalkActive ? 'recording' : ''}"
+                              class="chip g-screen ${this._monitorOn ? 'on live' : ''}"
+                              title=${
+                                  this._monitorOn
+                                      ? `Watching the screen every ${this._monitorInterval} s and answering questions it shows. Click to stop.`
+                                      : `Watch the screen every ${this._monitorInterval} s and answer questions it shows, without anyone speaking`
+                              }
+                              @click=${() => this.toggleMonitor()}
+                          >
+                              ${this._monitorOn ? html`<span class="live-dot"></span>Monitoring` : 'Monitor screen'}
+                          </button>`
+                        : ''
+                }
+                ${
+                    isFast
+                        ? html`<button
+                              class="chip g-voice ${this.pushToTalkActive ? 'recording' : ''}"
                               title="Ask by voice: press to record, press again to send (Ctrl+Shift+Space)"
                               @click=${() => cheatingDaddy.togglePushToTalk()}
                           >
@@ -1623,7 +1713,7 @@ export class AssistantView extends LitElement {
                     isFast
                         ? html`
                               <button
-                                  class="chip ${this._paused ? 'recording' : ''}"
+                                  class="chip g-voice ${this._paused ? 'recording' : ''}"
                                   title="Pause automatic answers (transcript keeps running)"
                                   @click=${() => this.togglePause()}
                               >
@@ -1647,13 +1737,13 @@ export class AssistantView extends LitElement {
             ${
                 isFast && this._showMore
                     ? html`<div class="quick-actions">
-                          <button class="chip primary" @click=${() => this.runAction('what_to_answer')}>What should I say?</button>
-                          <button class="chip" @click=${() => this.runAction('missed')}>What did I miss?</button>
-                          <button class="chip" @click=${() => this.runAction('recap')}>Recap</button>
-                          <button class="chip" @click=${() => this.runAction('tldr')}>TL;DR</button>
-                          <button class="chip" @click=${() => this.runAction('todos')}>My todos</button>
-                          <button class="chip" @click=${() => this.runAction('draw')}>Draw it</button>
-                          ${this._customButtons.map(b => html`<button class="chip" title=${b.prompt} @click=${() => this.runAction('custom', b.prompt)}>${b.label}</button>`)}
+                          <button class="chip g-action primary" @click=${() => this.runAction('what_to_answer')}>What should I say?</button>
+                          <button class="chip g-action" @click=${() => this.runAction('missed')}>What did I miss?</button>
+                          <button class="chip g-action" @click=${() => this.runAction('recap')}>Recap</button>
+                          <button class="chip g-action" @click=${() => this.runAction('tldr')}>TL;DR</button>
+                          <button class="chip g-action" @click=${() => this.runAction('todos')}>My todos</button>
+                          <button class="chip g-action" @click=${() => this.runAction('draw')}>Draw it</button>
+                          ${this._customButtons.map(b => html`<button class="chip g-action" title=${b.prompt} @click=${() => this.runAction('custom', b.prompt)}>${b.label}</button>`)}
                       </div>`
                     : ''
             }

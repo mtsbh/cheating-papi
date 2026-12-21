@@ -888,18 +888,30 @@ async function autoScreenshotTick() {
     }
 }
 
-function startAutoScreenshots(intervalSeconds) {
+function startAutoScreenshots(intervalSeconds, { checkNow = false } = {}) {
     stopAutoScreenshots();
     const seconds = parseInt(intervalSeconds, 10);
-    if (!seconds || seconds < 5) return;
+    if (!seconds || seconds < 5) return false;
     lastFrameSignature = null;
     autoScreenshotTimer = setInterval(autoScreenshotTick, seconds * 1000);
+    if (checkNow) autoScreenshotTick();
     console.log(`Auto screen monitoring every ${seconds}s`);
+    notifyAutoScreenshots();
+    return true;
 }
 
 function stopAutoScreenshots() {
     if (autoScreenshotTimer) clearInterval(autoScreenshotTimer);
     autoScreenshotTimer = null;
+    notifyAutoScreenshots();
+}
+
+function isAutoScreenshotsOn() {
+    return !!autoScreenshotTimer;
+}
+
+function notifyAutoScreenshots() {
+    window.dispatchEvent(new CustomEvent('cd-auto-screenshots', { detail: { on: !!autoScreenshotTimer } }));
 }
 
 // ── Push-to-talk (toggle): record the mic, then ask the assistant ──
@@ -1506,6 +1518,7 @@ const cheatingDaddy = {
     initializeFast,
     startAutoScreenshots,
     stopAutoScreenshots,
+    isAutoScreenshotsOn,
     captureRegionScreenshot,
     grabScreenshot,
     testAudio,
