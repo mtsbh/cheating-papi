@@ -1,8 +1,8 @@
-# Cheating Daddy (fork)
+# Cheating Papi
 
 A real-time AI assistant for interviews, calls and meetings. It listens to the call and to your microphone, reads your screen when you want it to, and shows short answers in an always-on-top overlay.
 
-This is a fork of [sohzm/cheating-daddy](https://github.com/sohzm/cheating-daddy). The original uses Gemini Live. This fork adds a faster engine that works with free AI providers, your CVs and job instructions, notes after each call, new chat layouts and a redesigned interface. The sections below describe this fork.
+Cheating Papi is a fork of [Cheating Daddy](https://github.com/sohzm/cheating-daddy) by sohzm. The original uses Gemini Live. This fork adds a faster engine that works with free AI providers, your CVs and job instructions, notes after each call, new chat layouts and a redesigned interface. The sections below describe this fork.
 
 > [!NOTE]
 > Built and tested on Windows. macOS and Linux code from the original is still here, but this fork has not been tested on them.

@@ -2,7 +2,7 @@
     "name": "cheating-daddy",
     "productName": "cheating-daddy",
     "version": "0.9.3",
-    "description": "cheating daddy",
+    "description": "Cheating Papi, a fork of Cheating Daddy",
     "main": "src/index.js",
     "scripts": {
         "start": "electron-forge start",
