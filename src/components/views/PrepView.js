@@ -181,6 +181,29 @@ export class PrepView extends LitElement {
                 user-select: text;
             }
 
+            .cv-notes {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .cv-note summary {
+                cursor: pointer;
+                font-size: var(--font-size-sm);
+                color: var(--text-secondary);
+                padding: 4px 0;
+            }
+
+            .cv-note summary b {
+                color: var(--text-primary);
+                font-weight: 600;
+            }
+
+            .cv-note textarea {
+                width: 100%;
+                margin-top: 4px;
+            }
+
             .me-files {
                 display: flex;
                 flex-wrap: wrap;
@@ -602,6 +625,38 @@ export class PrepView extends LitElement {
         this._cvDocs = (docs || []).filter(d => d.kind === 'resume');
     }
 
+    // Highlights kept on each CV: sent only with that CV, so only to jobs that use it
+    _setCvNote(doc, note) {
+        doc.note = note;
+        clearTimeout(this._noteTimers?.[doc.id]);
+        this._noteTimers = { ...(this._noteTimers || {}), [doc.id]: setTimeout(() => cheatingDaddy.storage.updateDocument(doc.id, { note }), 400) };
+    }
+
+    _renderCvNotes() {
+        if (!this._cvDocs.length) return '';
+        return html`<div class="cv-notes">
+            <span class="form-label">What differs per CV</span>
+            <span class="form-help"
+                >Summary, work highlights, anything one CV has and the others don't. Sent only with that CV, so only to the jobs that pick it in Job
+                Instructions. Everything in the fields below goes to every job.</span
+            >
+            ${this._cvDocs.map(
+                doc =>
+                    html`<details class="cv-note" ?open=${!!(doc.note || '').trim()}>
+                        <summary><b>${doc.name}</b>${(doc.note || '').trim() ? '' : ' · no highlights yet'}</summary>
+                        <textarea
+                            class="control"
+                            rows="4"
+                            placeholder="e.g. Summary for data annotation roles. Highlights: 2 years rating LLM answers on Outlier, 98% quality score..."
+                            .value=${doc.note || ''}
+                            @input=${e => this._setCvNote(doc, e.target.value)}
+                            @blur=${e => cheatingDaddy.storage.updateDocument(doc.id, { note: e.target.value })}
+                        ></textarea>
+                    </details>`
+            )}
+        </div>`;
+    }
+
     _setMe(key, value) {
         this._me = { ...this._me, [key]: value };
         clearTimeout(this._meTimer);
@@ -744,6 +799,7 @@ export class PrepView extends LitElement {
                         Clear and use new CV
                     </button>
                 </div>
+                ${this._renderCvNotes()}
                 <div class="me-grid">
                     ${ME_FIELDS.map(
                         ([key, label, hint, rows]) => html`

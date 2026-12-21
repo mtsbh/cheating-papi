@@ -27,10 +27,8 @@ function userMaterial() {
     if (Date.now() - cache.at < 5000) return cache.text;
     const prefs = getPreferences();
     const about = Object.values(prefs.personalProfile || {}).join('\n');
-    const resumes = listDocuments()
-        .filter(d => d.kind === 'resume' && d.enabled !== false && d.text)
-        .map(d => d.text)
-        .join('\n');
+    const { activeResumes, resumeText } = require('./documents');
+    const resumes = activeResumes(listDocuments()).map(resumeText).join('\n');
     cache = { at: Date.now(), text: normalize([about, resumes, prefs.customPrompt || ''].join('\n')) };
     return cache.text;
 }

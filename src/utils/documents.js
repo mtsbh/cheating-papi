@@ -8,7 +8,7 @@ const { ipcMain, dialog, BrowserWindow } = require('electron');
 
 // Dialogs belong to the app window, not a popped-out notes window or a hidden PDF window
 const appWindow = () => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.webContents.getURL().startsWith('file:')) || null;
-const { listDocuments, getDocument, saveDocument, deleteDocument } = require('../storage');
+const { listDocuments, getDocument, saveDocument, deleteDocument, getPreferences } = require('../storage');
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_DOC_CHARS = 40000;
@@ -89,9 +89,30 @@ const KIND_LABELS = {
     other: 'Reference document',
 };
 
+/**
+ * The CVs the AI uses right now. A saved job in Job Instructions can pick one CV (activeCvId):
+ * then only that CV is used, ticked or not. Without a pick, every ticked CV is used, as before.
+ */
+function activeResumes(docs = listDocuments()) {
+    const resumes = docs.filter(d => d.kind === 'resume' && d.text);
+    let picked = '';
+    try {
+        picked = String(getPreferences().activeCvId || '');
+    } catch {}
+    const chosen = picked && resumes.find(d => d.id === picked);
+    return chosen ? [chosen] : resumes.filter(d => d.enabled !== false);
+}
+
+/** CV text plus the user's own highlights for that CV, if any */
+function resumeText(doc) {
+    const note = String(doc.note || '').trim();
+    return note ? `${doc.text}\n\nHighlights for this CV (written by the user):\n${note}` : doc.text;
+}
+
 /** Builds the reference-material block appended to system prompts. */
 function buildDocumentContext() {
-    const docs = listDocuments().filter(d => d.enabled && d.text);
+    const all = listDocuments();
+    const docs = [...activeResumes(all), ...all.filter(d => d.kind !== 'resume' && d.enabled && d.text)];
     if (docs.length === 0) return '';
 
     // Resume and JD first, they matter most for answers
@@ -102,7 +123,7 @@ function buildDocumentContext() {
     const sections = [];
     for (const doc of docs) {
         if (budget <= 200) break;
-        const body = doc.text.slice(0, budget);
+        const body = (doc.kind === 'resume' ? resumeText(doc) : doc.text).slice(0, budget);
         budget -= body.length;
         sections.push(`### ${KIND_LABELS[doc.kind] || 'Reference document'}: ${doc.name}\n${body}`);
     }
@@ -167,6 +188,7 @@ function setupDocumentIpcHandlers() {
             if (changes && typeof changes.enabled === 'boolean') doc.enabled = changes.enabled;
             if (changes && DOC_KINDS.includes(changes.kind)) doc.kind = changes.kind;
             if (changes && typeof changes.name === 'string' && changes.name.trim()) doc.name = changes.name.trim().slice(0, 200);
+            if (changes && typeof changes.note === 'string') doc.note = changes.note.slice(0, 4000);
             saveDocument(doc);
             return { success: true, data: summarize(doc) };
         } catch (error) {
@@ -181,6 +203,8 @@ function setupDocumentIpcHandlers() {
 
 module.exports = {
     buildDocumentContext,
+    activeResumes,
+    resumeText,
     setupDocumentIpcHandlers,
     extractText,
     DOC_KINDS,

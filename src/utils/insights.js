@@ -23,6 +23,12 @@ function docsOfKind(kind) {
     return listDocuments().filter(d => d.kind === kind && d.text && d.enabled !== false);
 }
 
+// The CV of the job loaded in Job Instructions (or every ticked CV when the job picks none), with its highlights
+function jobResumes() {
+    const { activeResumes, resumeText } = require('./documents');
+    return activeResumes(listDocuments()).map(d => ({ ...d, text: resumeText(d) }));
+}
+
 // ── Guided context assistant ──
 
 const CONTEXT_ASSISTANT_PROMPT = `You help the user prepare context for a live call assistant (interview, meeting, sales call...).
@@ -32,7 +38,7 @@ When you have enough, reply with "CONTEXT READY" on the first line, followed by 
 
 async function contextAssistant(messages) {
     const target = textTarget();
-    const resume = docsOfKind('resume')[0];
+    const resume = jobResumes()[0];
     const extra = resume
         ? `\n\nThe user's resume is already uploaded (${resume.name}); do not ask for details it contains:\n${resume.text.slice(0, 6000)}`
         : '';
@@ -74,7 +80,7 @@ Rules: FORMAT EXAMPLES show only the shape and tone; they may contain mistakes, 
 
 async function writeInstructions({ source, examples }) {
     const jobDocs = docsOfKind('job_description');
-    const resume = docsOfKind('resume')[0];
+    const resume = jobResumes()[0];
     const parts = [];
     if (source.trim()) parts.push(`SOURCE (pasted by the user):\n${source.trim().slice(0, 12000)}`);
     for (const doc of jobDocs.slice(0, 2)) parts.push(`SOURCE (uploaded job description "${doc.name}"):\n${doc.text.slice(0, 8000)}`);
@@ -185,7 +191,7 @@ function callMaterial() {
     if ((prefs.customPrompt || '').trim()) parts.push(`CALL INSTRUCTIONS (job ad and plan):\n${prefs.customPrompt.slice(0, 9000)}`);
     const aboutMe = require('./prompts').getPersonalContext();
     if (aboutMe) parts.push(aboutMe.trim());
-    for (const doc of docsOfKind('resume').slice(0, 1)) parts.push(`CV "${doc.name}":\n${doc.text.slice(0, 7000)}`);
+    for (const doc of jobResumes().slice(0, 1)) parts.push(`CV "${doc.name}":\n${doc.text.slice(0, 7000)}`);
     for (const doc of docsOfKind('job_description').slice(0, 1)) parts.push(`JOB DESCRIPTION "${doc.name}":\n${doc.text.slice(0, 5000)}`);
     const bg = String(prefs.selectedLanguage || '').startsWith('bg');
     return { text: parts.join('\n\n=====\n\n'), bg, honesty: prefs.answerHonesty === 'confident' ? 'confident' : 'strict' };
@@ -274,7 +280,7 @@ async function roleInsight({ jobText, resumeText }) {
             .join('\n\n');
     const resume =
         resumeText?.trim() ||
-        docsOfKind('resume')
+        jobResumes()
             .map(d => d.text)
             .join('\n\n');
     if (!jd) throw new Error('Add a job description (upload it in AI Customization or paste it here)');

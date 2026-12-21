@@ -61,10 +61,17 @@ export class AICustomizeView extends LitElement {
             }
 
             textarea.control {
-                flex: 1;
-                resize: none;
+                flex: none;
+                resize: vertical;
                 overflow-y: auto;
                 min-height: 0;
+            }
+
+            /* The instructions box: tall enough to read and edit a whole job set; drag the corner for more */
+            textarea.control.instructions {
+                height: 55vh;
+                min-height: 320px;
+                line-height: 1.5;
             }
             .docs {
                 display: flex;
@@ -149,6 +156,7 @@ export class AICustomizeView extends LitElement {
         _saved: { state: true },
         _savedSel: { state: true },
         _saveOpen: { state: true },
+        _cvId: { state: true },
         _saveMsg: { state: true },
         _writing: { state: true },
         _undoText: { state: true },
@@ -170,6 +178,7 @@ export class AICustomizeView extends LitElement {
         this._saved = [];
         this._savedSel = '';
         this._saveOpen = false;
+        this._cvId = '';
         this._saveMsg = '';
         this._writing = false;
         this._undoText = null;
@@ -281,6 +290,7 @@ export class AICustomizeView extends LitElement {
             this._context = prefs.customPrompt || '';
             this._honesty = prefs.answerHonesty === 'confident' ? 'confident' : 'strict';
             this._saved = Array.isArray(prefs.savedInstructions) ? prefs.savedInstructions : [];
+            this._cvId = prefs.activeCvId || '';
             const current = this._saved.find(item => sameText(item.text, this._context));
             this._savedSel = current ? current.name : '';
             this._loadedName = this._savedSel;
@@ -339,7 +349,7 @@ export class AICustomizeView extends LitElement {
             name,
             text: this._context,
             savedAt: Date.now(),
-            pack: { profile: this.selectedProfile, language: this.selectedLanguage, answerHonesty: this._honesty },
+            pack: { profile: this.selectedProfile, language: this.selectedLanguage, answerHonesty: this._honesty, cvId: this._cvId },
         };
         await this._storeSaved([...this._saved.filter(item => item.name !== name), entry].sort((a, b) => a.name.localeCompare(b.name)));
         this._savedSel = name;
@@ -357,11 +367,12 @@ export class AICustomizeView extends LitElement {
         if (this.onApplyPack) await this.onApplyPack(entry);
         else await this._saveContext(entry.text);
         if (entry.pack?.answerHonesty) this._honesty = entry.pack.answerHonesty;
+        this._cvId = entry.pack?.cvId || '';
         this._loadedName = entry.name;
         const p = entry.pack;
         this._flash(
             p
-                ? `Loaded "${entry.name}": ${p.profile} · ${p.language} · ${p.answerHonesty === 'confident' ? 'Confident' : 'Honest'}`
+                ? `Loaded "${entry.name}": ${p.profile} · ${p.language} · ${p.answerHonesty === 'confident' ? 'Confident' : 'Honest'} · ${this._cvName(p.cvId)}`
                 : `Loaded "${entry.name}"`
         );
     }
@@ -493,6 +504,29 @@ export class AICustomizeView extends LitElement {
         `;
     }
 
+    _cvs() {
+        return (this._docs || []).filter(d => d.kind === 'resume');
+    }
+
+    _cvName(id) {
+        const doc = id && this._cvs().find(d => d.id === id);
+        return doc ? `CV: ${doc.name}` : 'all ticked CVs';
+    }
+
+    // The CV for this job is kept with the loaded saved set, so loading the set brings its CV back
+    async _setCv(id) {
+        this._cvId = id;
+        await cheatingDaddy.storage.updatePreference('activeCvId', id);
+        const loaded = this._saved.find(item => item.name === this._loadedName && sameText(item.text, this._context));
+        if (loaded) {
+            const list = this._saved.map(item => (item === loaded ? { ...item, pack: { ...(item.pack || {}), cvId: id } } : item));
+            await this._storeSaved(list);
+            this._flash(`Saved with "${loaded.name}": ${this._cvName(id)}`);
+        } else {
+            this._flash(`Using ${this._cvName(id)}. Use Save as... to keep it with these instructions.`);
+        }
+    }
+
     _getProfileName(profile) {
         const names = {
             interview: 'Job Interview',
@@ -552,14 +586,25 @@ export class AICustomizeView extends LitElement {
                                     </select>
                                 </div>
                             </div>
+                            <div class="form-group vertical">
+                                <label class="form-label">CV for this job</label>
+                                <select class="control" @change=${e => this._setCv(e.target.value)}>
+                                    <option value="" ?selected=${!this._cvs().some(d => d.id === this._cvId)}>All ticked CVs</option>
+                                    ${this._cvs().map(d => html`<option value=${d.id} ?selected=${d.id === this._cvId}>${d.name}</option>`)}
+                                </select>
+                                <div class="form-help">
+                                    Only this CV is sent to the AI for this job, together with About me. Add your CVs in About me & Prep.
+                                </div>
+                            </div>
                             <div class="form-help">
-                                Profile, language and this mode are saved with the instructions ("Save as"), so loading a set switches all of them.
+                                Profile, language, this mode and the CV are saved with the instructions ("Save as"), so loading a set switches all of
+                                them.
                             </div>
                             <div class="form-group vertical">
                                 <label class="form-label">Instructions for this call</label>
                                 ${this._renderSaved()}
                                 <textarea
-                                    class="control"
+                                    class="control instructions"
                                     placeholder="Role, company, who calls, what to stress for this job, questions to ask..."
                                     .value=${this._context}
                                     @input=${e => this._saveContext(e.target.value)}
