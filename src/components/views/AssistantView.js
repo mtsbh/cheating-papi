@@ -774,6 +774,18 @@ export class AssistantView extends LitElement {
             background: rgba(239, 68, 68, 0.12);
         }
 
+        /* Groups sit apart: a wider gap between groups than between buttons in a group */
+        .quick-actions.grouped {
+            column-gap: 14px;
+            row-gap: 6px;
+        }
+        .chip-group {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 5px;
+        }
+
         /* Button groups: a soft tint and border per group (answer, rewrite, screen, voice, actions) */
         .chip.g-answer {
             --g: 96, 165, 250;
@@ -1663,73 +1675,89 @@ export class AssistantView extends LitElement {
         const hasAnswer = this.responses.length > 0;
         const transform = kind => () => cheatingDaddy.transformLastResponse(kind);
         return html`
-            <div class="quick-actions">
-                ${isFast ? html`<button class="chip primary g-answer" title="Answer what was just said (Ctrl+Alt+Enter)" @click=${() => cheatingDaddy.answerNow()}>Answer</button>` : ''}
+            <div class="quick-actions grouped">
+                ${
+                    isFast
+                        ? html`<span class="chip-group">
+                              <button
+                                  class="chip primary g-answer"
+                                  title="Answer what was just said (Ctrl+Alt+Enter)"
+                                  @click=${() => cheatingDaddy.answerNow()}
+                              >
+                                  Answer
+                              </button>
+                          </span>`
+                        : ''
+                }
                 ${
                     hasAnswer
-                        ? html`
+                        ? html`<span class="chip-group">
                               <button class="chip g-rewrite" @click=${transform('shorter')}>Shorter</button>
                               <button class="chip g-rewrite" @click=${transform('longer')}>Longer</button>
                               <button class="chip g-rewrite" @click=${transform('simpler')}>Simpler</button>
                               <button class="chip g-rewrite" @click=${transform('followups')}>Follow-ups</button>
                               ${this._translateLanguage ? html`<button class="chip g-rewrite" @click=${transform('translate')}>→ ${this._translateLanguage}</button>` : ''}
-                          `
+                          </span>`
                         : ''
                 }
-                <button
-                    class="chip g-screen"
-                    title="Select a screen region to analyze (Ctrl+Shift+Enter)"
-                    @click=${() => cheatingDaddy.captureRegionScreenshot()}
-                >
-                    Region
-                </button>
-                ${
-                    isFast
-                        ? html`<button
-                              class="chip g-screen ${this._monitorOn ? 'on live' : ''}"
-                              title=${
-                                  this._monitorOn
-                                      ? `Watching the screen every ${this._monitorInterval} s and answering questions it shows. Click to stop.`
-                                      : `Watch the screen every ${this._monitorInterval} s and answer questions it shows, without anyone speaking`
-                              }
-                              @click=${() => this.toggleMonitor()}
-                          >
-                              ${this._monitorOn ? html`<span class="live-dot"></span>Monitoring` : 'Monitor screen'}
-                          </button>`
-                        : ''
-                }
-                ${
-                    isFast
-                        ? html`<button
-                              class="chip g-voice ${this.pushToTalkActive ? 'recording' : ''}"
-                              title="Ask by voice: press to record, press again to send (Ctrl+Shift+Space)"
-                              @click=${() => cheatingDaddy.togglePushToTalk()}
-                          >
-                              ${this.pushToTalkActive ? '● Stop & ask' : 'Ask by voice'}
-                          </button>`
-                        : ''
-                }
+                <span class="chip-group">
+                    <button
+                        class="chip g-screen"
+                        title="Select a screen region to analyze (Ctrl+Shift+Enter)"
+                        @click=${() => cheatingDaddy.captureRegionScreenshot()}
+                    >
+                        Region
+                    </button>
+                    ${
+                        isFast
+                            ? html`<button
+                                  class="chip g-screen ${this._monitorOn ? 'on live' : ''}"
+                                  title=${
+                                      this._monitorOn
+                                          ? `Watching the screen every ${this._monitorInterval} s and answering questions it shows. Click to stop.`
+                                          : `Watch the screen every ${this._monitorInterval} s and answer questions it shows, without anyone speaking`
+                                  }
+                                  @click=${() => this.toggleMonitor()}
+                              >
+                                  ${this._monitorOn ? html`<span class="live-dot"></span>Monitoring` : 'Monitor screen'}
+                              </button>`
+                            : ''
+                    }
+                </span>
                 ${
                     isFast
                         ? html`
-                              <button
-                                  class="chip g-voice ${this._paused ? 'recording' : ''}"
-                                  title="Pause automatic answers (transcript keeps running)"
-                                  @click=${() => this.togglePause()}
-                              >
-                                  ${this._paused ? '▶ Resume' : '❚❚ Pause'}
-                              </button>
-                              <span class="view-switch" title="How answers are shown">
-                                  <button class="${this._chatView ? 'on' : ''}" @click=${() => this.setChatView(true)}>Chat</button>
-                                  <button class="${this._chatView ? '' : 'on'}" @click=${() => this.setChatView(false)}>Single</button>
+                              <span class="chip-group">
+                                  <button
+                                      class="chip g-voice ${this.pushToTalkActive ? 'recording' : ''}"
+                                      title="Ask by voice: press to record, press again to send (Ctrl+Shift+Space)"
+                                      @click=${() => cheatingDaddy.togglePushToTalk()}
+                                  >
+                                      ${this.pushToTalkActive ? '● Stop & ask' : 'Ask by voice'}
+                                  </button>
+                                  <button
+                                      class="chip g-voice ${this._paused ? 'recording' : ''}"
+                                      title="Pause automatic answers (transcript keeps running)"
+                                      @click=${() => this.togglePause()}
+                                  >
+                                      ${this._paused ? '▶ Resume' : '❚❚ Pause'}
+                                  </button>
                               </span>
-                              <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
-                                  Requests${this._requests.length ? ` (${this._requests.length})` : ''}
-                              </button>
-                              <button class="chip ${this._showMore ? 'on' : ''}" @click=${() => (this._showMore = !this._showMore)}>Actions</button>
-                              <button class="chip ${this._showNotepad ? 'on' : ''}" @click=${() => (this._showNotepad = !this._showNotepad)}>
-                                  Notepad
-                              </button>
+                              <span class="chip-group">
+                                  <span class="view-switch" title="How answers are shown">
+                                      <button class="${this._chatView ? 'on' : ''}" @click=${() => this.setChatView(true)}>Chat</button>
+                                      <button class="${this._chatView ? '' : 'on'}" @click=${() => this.setChatView(false)}>Single</button>
+                                  </span>
+                                  <button class="chip ${this._showRequests ? 'on' : ''}" @click=${() => (this._showRequests = !this._showRequests)}>
+                                      Requests${this._requests.length ? ` (${this._requests.length})` : ''}
+                                  </button>
+                                  <button class="chip ${this._showMore ? 'on' : ''}" @click=${() => (this._showMore = !this._showMore)}>
+                                      Actions
+                                  </button>
+                                  <button class="chip ${this._showNotepad ? 'on' : ''}" @click=${() => (this._showNotepad = !this._showNotepad)}>
+                                      Notepad
+                                  </button>
+                              </span>
                           `
                         : ''
                 }
