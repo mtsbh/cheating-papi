@@ -643,7 +643,31 @@ export class PrepView extends LitElement {
         await this._loadCvDocs();
     }
 
-    async _fillFromCv() {
+    // Start over with a new CV: remove every CV file and empty every About me field, then pick
+    // the new CV and fill the fields from it. Undo brings the old fields back (not the old files).
+    async _replaceCv() {
+        if (this._busy) return;
+        const files = this._cvDocs.length;
+        const ok = window.confirm(
+            `Start over with a new CV?\n\n` +
+                `• Removes ${files ? `your ${files} CV file${files > 1 ? 's' : ''}` : 'any CV files'} from the app (files on your disk stay)\n` +
+                `• Empties all About me fields\n` +
+                `• Then you pick the new CV and the fields are filled from it only\n\n` +
+                `Job Instructions are not changed: if a set there was written from the old CV, rewrite it too.`
+        );
+        if (!ok) return;
+        const backup = { ...this._me };
+        for (const doc of this._cvDocs) await cheatingDaddy.storage.deleteDocument(doc.id);
+        this._me = {};
+        await this._saveMe();
+        await this._loadCvDocs();
+        await this._addCv();
+        if (this._cvDocs.length) await this._fillFromCv({ fresh: true });
+        else this._meFlash('Cleared. Add your new CV, then press Fill from my CV.');
+        this._meUndo = backup;
+    }
+
+    async _fillFromCv({ fresh = false } = {}) {
         if (this._busy) return;
         const filled = ME_FIELDS.filter(([key]) => String(this._me[key] || '').trim()).length;
         this._busy = true;
@@ -658,9 +682,11 @@ export class PrepView extends LitElement {
             this._me = next;
             await this._saveMe();
             this._meFlash(
-                filled
-                    ? 'Filled the empty fields. Fields you had written were kept.'
-                    : 'Filled from your CV. Check every line and fix anything wrong.'
+                fresh
+                    ? 'Started over: filled from the new CV only. Check every line.'
+                    : filled
+                      ? 'Filled the empty fields. Fields you had written were kept.'
+                      : 'Filled from your CV. Check every line and fix anything wrong.'
             );
         } catch (error) {
             this._meFlash(`Could not fill: ${String(error.message || error).slice(0, 200)}`);
@@ -709,6 +735,14 @@ export class PrepView extends LitElement {
                             : html`<span class="form-help">No CV yet</span>`
                     }
                     <button class="btn" @click=${() => this._addCv()}>Add CV</button>
+                    <button
+                        class="btn danger"
+                        ?disabled=${this._busy}
+                        title="Remove all CV files and empty About me, then import a new CV and fill from it"
+                        @click=${() => this._replaceCv()}
+                    >
+                        Clear and use new CV
+                    </button>
                 </div>
                 <div class="me-grid">
                     ${ME_FIELDS.map(

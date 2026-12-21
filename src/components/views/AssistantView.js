@@ -1265,6 +1265,7 @@ export class AssistantView extends LitElement {
             negotiation: 'Negotiation',
             coding: 'Coding Interview',
             exam: 'Exam Assistant',
+            ai_annotation: 'AI Annotation / Data Labeling',
         };
     }
 

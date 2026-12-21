@@ -19,7 +19,8 @@ function parseJson(raw) {
 }
 
 function docsOfKind(kind) {
-    return listDocuments().filter(d => d.kind === kind && d.text);
+    // Unticked files are switched off everywhere, including Fill from my CV and instruction writing
+    return listDocuments().filter(d => d.kind === kind && d.text && d.enabled !== false);
 }
 
 // ── Guided context assistant ──
