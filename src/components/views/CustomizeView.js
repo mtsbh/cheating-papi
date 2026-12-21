@@ -1,5 +1,6 @@
 import { html, css, LitElement } from '../../assets/lit-core-2.7.4.min.js';
 import { unifiedPageStyles } from './sharedPageStyles.js';
+import './ChatLayoutPreview.js';
 
 export class CustomizeView extends LitElement {
     static styles = [
@@ -205,6 +206,7 @@ export class CustomizeView extends LitElement {
     ];
 
     static properties = {
+        _chatLayout: { state: true },
         selectedProfile: { type: String },
         selectedLanguage: { type: String },
         selectedImageQuality: { type: String },
@@ -747,6 +749,22 @@ export class CustomizeView extends LitElement {
         `;
     }
 
+    _layoutNow() {
+        return this._chatLayout || localStorage.getItem('cd.chatStyle') || 'cards';
+    }
+
+    renderChatPreviewSection() {
+        return html`
+            <section class="surface">
+                <div class="surface-title">Chat layout preview</div>
+                <div class="form-hint" style="margin-bottom: 8px">
+                    A sample chat drawn the way the overlay will show it. Change Chat layout above to compare.
+                </div>
+                <chat-layout-preview .layout=${this._layoutNow()}></chat-layout-preview>
+            </section>
+        `;
+    }
+
     renderAppearanceSection() {
         return html`
             <section class="surface">
@@ -762,9 +780,10 @@ export class CustomizeView extends LitElement {
                         <label class="form-label">Chat layout</label>
                         <select
                             class="control"
-                            .value=${localStorage.getItem('cd.chatStyle') || 'cards'}
+                            .value=${this._layoutNow()}
                             @change=${e => {
                                 localStorage.setItem('cd.chatStyle', e.target.value);
+                                this._chatLayout = e.target.value;
                                 cheatingDaddy.storage.updatePreference('chatStyle', e.target.value);
                             }}
                         >
@@ -773,10 +792,7 @@ export class CustomizeView extends LitElement {
                                 ['messenger', 'Messenger: bubbles with avatars, you on the right'],
                                 ['lanes', 'Lanes: interviewer left, you right, answers full width'],
                                 ['prompter', 'Prompter: newest answer large, earlier ones folded'],
-                            ].map(
-                                ([v, l]) =>
-                                    html`<option value=${v} ?selected=${(localStorage.getItem('cd.chatStyle') || 'cards') === v}>${l}</option>`
-                            )}
+                            ].map(([v, l]) => html`<option value=${v} ?selected=${this._layoutNow() === v}>${l}</option>`)}
                         </select>
                     </div>
                     <div class="form-group slider-wrap">
@@ -1004,8 +1020,8 @@ export class CustomizeView extends LitElement {
             <div class="unified-page">
                 <div class="unified-wrap">
                     <div class="page-title">Settings</div>
-                    ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderWindowSection()}
-                    ${this.renderKeyboardSection()} ${this.renderActivitySection()} ${this.renderPrivacySection()}
+                    ${this.renderAudioSection()} ${this.renderLanguageSection()} ${this.renderAppearanceSection()} ${this.renderChatPreviewSection()}
+                    ${this.renderWindowSection()} ${this.renderKeyboardSection()} ${this.renderActivitySection()} ${this.renderPrivacySection()}
                 </div>
             </div>
         `;
