@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" alt="Cheating Papi icon" width="96" />
+
 # Cheating Papi
 
 A real-time AI assistant for interviews, calls and meetings. It listens to the call and to your microphone, reads your screen when you want it to, and shows short answers in an always-on-top overlay.
