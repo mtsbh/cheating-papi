@@ -6,6 +6,25 @@ export class CustomizeView extends LitElement {
     static styles = [
         unifiedPageStyles,
         css`
+            /* Label and control share the first line; help text and meters go below at full width */
+            .form-group:not(.slider-wrap) {
+                flex-wrap: wrap;
+                row-gap: 6px;
+            }
+
+            .form-group:not(.slider-wrap) > .form-help,
+            .form-group > .meter-row {
+                flex: 0 0 100%;
+                min-width: 0;
+                overflow-wrap: anywhere;
+            }
+
+            select.control {
+                width: 320px;
+                max-width: 100%;
+                text-overflow: ellipsis;
+            }
+
             .danger-surface {
                 border-color: var(--danger);
             }
@@ -153,7 +172,7 @@ export class CustomizeView extends LitElement {
 
             .meter-row {
                 display: grid;
-                grid-template-columns: 90px 1fr 70px;
+                grid-template-columns: 90px minmax(0, 1fr) 70px;
                 align-items: center;
                 gap: 10px;
                 font-size: var(--font-size-xs);
@@ -766,10 +785,10 @@ export class CustomizeView extends LitElement {
         return html`
             <div class="form-group">
                 <label class="form-label">Test Audio</label>
-                <div class="form-help">Play a video and talk for 15 seconds. Checks that the app can hear the call and your microphone.</div>
                 <button class="control btn primary" ?disabled=${t?.running} @click=${() => this.runAudioTest()}>
                     ${t?.running ? `Listening... ${t.remaining}s` : 'Test audio (15 s)'}
                 </button>
+                <div class="form-help">Play a video and talk for 15 seconds. Checks that the app can hear the call and your microphone.</div>
                 ${
                     t
                         ? html`${this._renderMeter('system', 'System audio')} ${this._renderMeter('mic', 'Microphone')}
