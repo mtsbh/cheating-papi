@@ -88,6 +88,9 @@ const PROVIDERS = {
     },
 };
 
+// A request that hangs would hold up everything said after it
+const STT_TIMEOUT_MS = 30000;
+
 const STT_PROVIDERS = ['groq', 'deepgram', 'openai', 'custom'];
 
 const EMBEDDING_PROVIDERS = {
@@ -379,6 +382,7 @@ async function transcribeDeepgram({ model, pcm16k, language }) {
     else params.set('detect_language', 'true');
     const response = await fetch(`${getBaseUrl('deepgram')}/listen?${params}`, {
         method: 'POST',
+        signal: AbortSignal.timeout(STT_TIMEOUT_MS),
         headers: { Authorization: `Token ${getProviderKey('deepgram')}`, 'Content-Type': 'audio/wav' },
         body: createWavBuffer(pcm16k),
     });
@@ -404,10 +408,15 @@ async function transcribeOnce({ providerId, model, pcm16k, language, prompt }) {
     const headers = {};
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-    const response = await fetch(`${getBaseUrl(providerId)}/audio/transcriptions`, { method: 'POST', headers, body: form });
+    const response = await fetch(`${getBaseUrl(providerId)}/audio/transcriptions`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(STT_TIMEOUT_MS),
+        headers,
+        body: form,
+    });
     if (!response.ok) {
         const hint = response.status === 429 ? ' (free-tier rate limit reached)' : '';
-        throw new Error(`STT HTTP ${response.status}${hint}: ${(await response.text()).slice(0, 300)}`);
+        throw httpError(`STT HTTP ${response.status}${hint}: ${(await response.text()).slice(0, 300)}`, response.status);
     }
     const result = await response.json();
     return (result.text || '').trim();
@@ -487,6 +496,7 @@ module.exports = {
     findFallback,
     streamChat,
     transcribe,
+    createWavBuffer,
     embed,
     listModels,
     getProviderCatalog,

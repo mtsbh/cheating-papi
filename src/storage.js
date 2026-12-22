@@ -64,6 +64,9 @@ const DEFAULT_PREFERENCES = {
     selectedImageQuality: 'medium',
     advancedMode: false,
     audioMode: 'speaker_only',
+    micDeviceId: '', // '' = pick a microphone that gives a signal
+    micDeviceLabel: '',
+    saveCallAudio: true,
     fontSize: 'medium',
     backgroundTransparency: 0.8,
     googleSearchEnabled: false,
@@ -116,6 +119,12 @@ function getLimitsPath() {
 
 function getHistoryDir() {
     return path.join(getConfigDir(), 'history');
+}
+
+/** Call audio lives beside the history and is deleted together with its session. */
+function getRecordingDir(sessionId) {
+    if (!/^\d+$/.test(String(sessionId))) throw new Error('Invalid session id');
+    return path.join(getConfigDir(), 'recordings', String(sessionId));
 }
 
 function getDocumentsDir() {
@@ -521,6 +530,7 @@ function getAllSessions() {
 function deleteSession(sessionId) {
     const sessionPath = getSessionPath(sessionId);
     try {
+        fs.rmSync(getRecordingDir(sessionId), { recursive: true, force: true });
         if (fs.existsSync(sessionPath)) {
             fs.unlinkSync(sessionPath);
             return true;
@@ -540,6 +550,7 @@ function deleteAllSessions() {
                 fs.unlinkSync(path.join(historyDir, file));
             });
         }
+        fs.rmSync(path.join(getConfigDir(), 'recordings'), { recursive: true, force: true });
         return true;
     } catch (error) {
         console.error('Error deleting all sessions:', error.message);
@@ -596,6 +607,7 @@ module.exports = {
     // Initialization
     initializeStorage,
     getConfigDir,
+    getRecordingDir,
 
     // Config
     getConfig,

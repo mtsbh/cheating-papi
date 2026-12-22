@@ -24,12 +24,20 @@ function sessionToText(session, maxChars = MAX_SESSION_CHARS) {
     if (session.notepad) lines.push('MY OWN NOTES DURING THE CALL', session.notepad, '');
     if (session.transcript?.length) {
         lines.push('TRANSCRIPT');
-        for (const entry of session.transcript) lines.push(`[${speakerName(session, entry.speaker)}]: ${entry.text}`);
+        const gaps = (session.gaps || []).map(g => ({ ...g, missing: true }));
+        for (const entry of [...session.transcript, ...gaps].sort((a, b) => a.timestamp - b.timestamp)) {
+            const name = speakerName(session, entry.speaker);
+            lines.push(
+                entry.missing ? `[MISSING: about ${Math.ceil(entry.length / 32000)} s of ${name}, not transcribed]` : `[${name}]: ${entry.text}`
+            );
+        }
+        if (!session.transcript.some(e => e.speaker === 'you')) lines.push(`[MISSING: nothing ${speakerName(session, 'you')} said was captured]`);
     }
-    if (session.conversationHistory?.length) {
+    // Suggestions are what the AI proposed, not what was said. With a transcript they only mislead the notes.
+    if (session.conversationHistory?.length && !session.transcript?.length) {
         lines.push('', 'ASSISTANT SUGGESTIONS');
         for (const turn of session.conversationHistory) {
-            if (!session.transcript?.length) lines.push(`[Heard]: ${turn.transcription}`);
+            lines.push(`[Heard]: ${turn.transcription}`);
             lines.push(`[Suggested]: ${turn.ai_response}`);
         }
     }
@@ -53,7 +61,7 @@ const DEFAULT_TEMPLATE = `## Summary
 2-4 sentences.
 ## Key points
 ## Questions asked
-- each question with a one-line note on how the user answered (or "not answered")
+- each question with a one-line note on how the user answered ("not answered", or "answer not captured" when their words are missing)
 ## Action items
 - [ ] owner — task (only real commitments; "None" if none)
 ## How it went
@@ -76,7 +84,7 @@ async function writeNotes(sessionId, { focus = '' } = {}) {
     } catch {}
     const prompt = `You write concise post-call notes. The call type is "${profile}". "${speakerName(session, 'you')}" is the user, "${speakerName(session, 'them')}" is the other party.
 Write in the language the conversation was held in. Scale the length to the conversation.
-Only the TRANSCRIPT is what was actually said. "ASSISTANT SUGGESTIONS" and "SCREEN ANALYSES" were shown privately to the user and "MY OWN NOTES" are the user's reminders: never present them as said in the call, and never invent questions, names or numbers. If there is no transcript, say the notes are based on the assistant's suggestions only.
+Only the TRANSCRIPT is what was actually said. "ASSISTANT SUGGESTIONS" and "SCREEN ANALYSES" were shown privately to the user and "MY OWN NOTES" are the user's reminders: never present them as said in the call, and never invent questions, names or numbers. Lines marked [MISSING] are speech that was not captured: start the Summary by saying what is missing, never guess it, and never describe the user's answers, experience or results unless a transcript line of theirs says so (this includes the follow-up email). If there is no transcript, say the notes are based on the assistant's suggestions only.
 The FIRST line must be "# " followed by a short descriptive title (max 8 words) based on the content.
 Then use these sections (Markdown):
 ${template || DEFAULT_TEMPLATE}
@@ -484,4 +492,4 @@ function setupNotesIpcHandlers() {
     );
 }
 
-module.exports = { generateNotes, setupNotesIpcHandlers, sessionToMarkdown, purgeOldSessions };
+module.exports = { sessionToText, generateNotes, setupNotesIpcHandlers, sessionToMarkdown, purgeOldSessions };

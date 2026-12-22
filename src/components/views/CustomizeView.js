@@ -228,6 +228,9 @@ export class CustomizeView extends LitElement {
         _displays: { state: true },
         _captureDisplayId: { state: true },
         _audioTest: { state: true },
+        _microphones: { state: true },
+        micDeviceId: { type: String },
+        saveCallAudio: { type: Boolean },
         _autoDeleteDays: { state: true },
         _usage: { state: true },
         _memoryStatus: { state: true },
@@ -255,6 +258,9 @@ export class CustomizeView extends LitElement {
         this._displays = [];
         this._captureDisplayId = '';
         this._audioTest = null;
+        this._microphones = [];
+        this.micDeviceId = '';
+        this.saveCallAudio = true;
         this._autoDeleteDays = 'never';
         this._usage = null;
         this._memoryStatus = '';
@@ -276,6 +282,12 @@ export class CustomizeView extends LitElement {
             this.backgroundTransparency = prefs.backgroundTransparency ?? 0.8;
             this.fontSize = prefs.fontSize ?? 20;
             this.audioMode = prefs.audioMode ?? 'speaker_only';
+            this.micDeviceId = prefs.micDeviceId || '';
+            this.saveCallAudio = prefs.saveCallAudio !== false;
+            cheatingDaddy
+                .listMicrophones()
+                .then(list => (this._microphones = list))
+                .catch(error => console.warn('Could not list microphones:', error.message));
             this.customPrompt = prefs.customPrompt ?? '';
             this.theme = prefs.theme ?? 'aurora';
             if (keybinds) {
@@ -559,6 +571,9 @@ export class CustomizeView extends LitElement {
                 selectedScreenshotInterval: '5',
                 selectedImageQuality: 'medium',
                 audioMode: 'speaker_only',
+                micDeviceId: '',
+                micDeviceLabel: '',
+                saveCallAudio: true,
                 fontSize: 20,
                 backgroundTransparency: 0.8,
                 googleSearchEnabled: false,
@@ -581,6 +596,8 @@ export class CustomizeView extends LitElement {
             this.selectedLanguage = defaults.selectedLanguage;
             this.selectedImageQuality = defaults.selectedImageQuality;
             this.audioMode = defaults.audioMode;
+            this.micDeviceId = defaults.micDeviceId;
+            this.saveCallAudio = defaults.saveCallAudio;
             this.fontSize = defaults.fontSize;
             this.backgroundTransparency = defaults.backgroundTransparency;
             this.googleSearchEnabled = defaults.googleSearchEnabled;
@@ -654,12 +671,29 @@ export class CustomizeView extends LitElement {
                         </select>
                     </div>
                     ${
-                        this.audioMode !== 'speaker_only'
-                            ? html`
-                                  <div class="warning-callout">May cause unexpected behavior. Only change this if you know what you're doing.</div>
-                              `
+                        this.audioMode === 'speaker_only'
+                            ? html`<div class="warning-callout">
+                                  Your own answers are not saved in this mode. Choose Both to have them in the notes.
+                              </div>`
                             : ''
                     }
+                    <div class="form-group">
+                        <label class="form-label">Microphone</label>
+                        <select class="control" @change=${this.handleMicrophoneSelect}>
+                            <option value="" ?selected=${!this.micDeviceId}>Automatic (first one that gives a signal)</option>
+                            ${this._microphones.map(m => html`<option value=${m.id} ?selected=${m.id === this.micDeviceId}>${m.label}</option>`)}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Save Call Audio</label>
+                        <select class="control" @change=${this.handleSaveCallAudioSelect}>
+                            <option value="on" ?selected=${this.saveCallAudio}>On: keep the audio on this computer</option>
+                            <option value="off" ?selected=${!this.saveCallAudio}>Off</option>
+                        </select>
+                        <div class="form-help">
+                            About 230 MB per hour. Deleted together with the session. Always tell the other side that you are recording.
+                        </div>
+                    </div>
                     ${this.renderAudioTest()}
                     <div class="form-group">
                         <label class="form-label">Image Quality</label>
@@ -672,6 +706,18 @@ export class CustomizeView extends LitElement {
                 </div>
             </section>
         `;
+    }
+
+    async handleMicrophoneSelect(e) {
+        this.micDeviceId = e.target.value;
+        const label = this._microphones.find(m => m.id === this.micDeviceId)?.label || '';
+        await cheatingDaddy.storage.updatePreference('micDeviceId', this.micDeviceId);
+        await cheatingDaddy.storage.updatePreference('micDeviceLabel', label);
+    }
+
+    async handleSaveCallAudioSelect(e) {
+        this.saveCallAudio = e.target.value === 'on';
+        await cheatingDaddy.storage.updatePreference('saveCallAudio', this.saveCallAudio);
     }
 
     async runAudioTest() {
@@ -711,10 +757,11 @@ export class CustomizeView extends LitElement {
             else if (!result.system.heard)
                 tips.push('No system audio heard. Check the output device and volume, and play something during the test.');
             if (!result.mic.ok) tips.push('Microphone could not be opened: ' + result.mic.error + '. Check Windows microphone privacy settings.');
-            else if (!result.mic.heard) tips.push('Your microphone was silent. Check it is not muted and is the Windows default input.');
+            else if (!result.mic.heard) tips.push('Your microphone was silent. Check it is not muted, or pick another one above.');
             if (result.mic.heard && this.audioMode === 'speaker_only')
                 tips.push('Your mic works, but Audio Mode is Speaker Only, so your own voice is not transcribed.');
             if (!tips.length) tips.push('Both inputs work.');
+            if (result.mic.device) tips.push('Microphone used: ' + result.mic.device);
         }
         return html`
             <div class="form-group">

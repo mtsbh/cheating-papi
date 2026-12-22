@@ -962,6 +962,44 @@ export class HistoryView extends LitElement {
         `;
     }
 
+    /** The saved call audio, and the parts of it that are not in the transcript yet. */
+    renderRecording(s) {
+        const missing = s.gaps?.length || 0;
+        if (!s.audioSeconds && !missing) return '';
+        return html`<div class="speaker-row">
+            ${s.audioSeconds ? html`<button class="control" @click=${() => this.openRecording()}>Open call audio (${Math.ceil(s.audioSeconds / 60)} min)</button>` : ''}
+            ${
+                missing
+                    ? html`<button class="control" ?disabled=${this._recordingBusy} @click=${() => this.retryMissing()}>
+                          ${this._recordingBusy ? 'Transcribing...' : `Transcribe missing parts (${missing})`}
+                      </button>`
+                    : ''
+            }
+            ${this._recordingMessage || ''}
+        </div>`;
+    }
+
+    async openRecording() {
+        const result = await this.api.invoke('recording:open', this.selectedSessionId);
+        this._recordingMessage = result.success ? '' : result.error;
+        this.requestUpdate();
+    }
+
+    async retryMissing() {
+        const id = this.selectedSessionId;
+        this._recordingBusy = true;
+        this._recordingMessage = '';
+        this.requestUpdate();
+        const result = await this.api.invoke('recording:retry', id);
+        this._recordingBusy = false;
+        const { recovered = 0, remaining = 0, error = '' } = result.data || {};
+        this._recordingMessage = result.success
+            ? `${recovered} recovered, ${remaining} still missing${error ? `: ${error}` : ''}. Regenerate the notes to include them.`
+            : result.error;
+        if (this.selectedSessionId === id) this.selectedSession = await cheatingDaddy.storage.getSession(id);
+        this.requestUpdate();
+    }
+
     renderTabContent() {
         const s = this.selectedSession;
         if (!s) return html`<div class="empty">Select a session.</div>`;
@@ -983,8 +1021,11 @@ export class HistoryView extends LitElement {
 
         if (this.activeTab === 'transcript') {
             const transcript = s.transcript || [];
-            if (!transcript.length) return html`<div class="empty">No transcript for this session.</div>`;
+            if (!transcript.length)
+                return html`${this.renderRecording(s)}
+                    <div class="empty">No transcript for this session.</div>`;
             return html`
+                ${this.renderRecording(s)}
                 <div class="speaker-row">
                     Speaker names:
                     <input

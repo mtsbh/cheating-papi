@@ -4,22 +4,32 @@
 //     -> speaker-labelled transcript -> question detection (keywords or an AI judge)
 //     -> a queue of "requests" answered one at a time by any chat provider.
 
-const { getPreferences, saveSession } = require('../storage');
+const { getPreferences, getSession, saveSession } = require('../storage');
 const { getSystemPrompt } = require('./prompts');
-const { resolveRole, isProviderReady, streamChat, transcribe, findFallback, PROVIDERS } = require('./providers');
+const { resolveRole, isProviderReady, streamChat, findFallback, PROVIDERS } = require('./providers');
 const { sendToRenderer, initializeNewSession, saveConversationTurn, getCurrentSessionData } = require('./gemini');
 const { logTransportEvent } = require('./transportLogger');
+const { startRecording, retryGaps } = require('./recorder');
+const { prepareFallback, transcribeSpeech, stopFallback } = require('./speech');
+const { removeInventedClaims } = require('./grounding');
 
+// One frame is ~100 ms. Every segment costs one speech-to-text request and free tiers allow few per day,
+// so a pause has to be this long before the speech is sent. Very short bursts ("Okay, so...") wait longer
+// for the rest of the sentence.
 const PACE = {
-    instant: { silenceFrames: 4, debounceMs: 0 },
-    fast: { silenceFrames: 6, debounceMs: 150 },
-    balanced: { silenceFrames: 9, debounceMs: 600 },
-    relaxed: { silenceFrames: 13, debounceMs: 1500 },
+    instant: { silenceFrames: 6, shortSilenceFrames: 12, debounceMs: 0 },
+    fast: { silenceFrames: 8, shortSilenceFrames: 18, debounceMs: 100 },
+    balanced: { silenceFrames: 15, shortSilenceFrames: 30, debounceMs: 200 },
+    relaxed: { silenceFrames: 22, shortSilenceFrames: 40, debounceMs: 800 },
 };
+const SHORT_SPEECH_FRAMES = 12; // less voiced sound than this is a short burst
+const YOUR_SILENCE_FRAMES = 40; // nobody waits for the user's own words, so join them into long segments
+const MIN_VOICED_FRAMES = 3; // clicks and knocks are not speech
+const TRAILING_SILENCE_FRAMES = 5; // silence kept at the end of a segment
 
 const CHANNELS = {
     them: { label: 'Them', energyThreshold: 0.008 },
-    you: { label: 'You', energyThreshold: 0.012 },
+    you: { label: 'You', energyThreshold: 0.006 },
 };
 
 const AUTO_MODES = ['smart', 'question', 'pause', 'manual'];
@@ -49,7 +59,7 @@ const HALLUCINATIONS = new Set([
 // Profile intelligence router: how to answer each kind of question
 const CATEGORY_GUIDANCE = {
     behavioral:
-        "Behavioral question: answer from the user's real resume and experience with one concrete example (situation, action, measurable result).",
+        "Behavioral question: answer from the user's real resume and experience with one concrete example (situation, action, result). Give a number only if it is written in their facts; otherwise describe the result in words.",
     coding: 'Coding question: give the approach in 2-4 bullets, time/space complexity, then complete working code.',
     system_design:
         'System design question: requirements, core components, data flow, scaling and trade-offs as short bullets. Add a ```mermaid diagram if it helps.',
@@ -69,7 +79,8 @@ let autoAnswerMode = 'smart';
 let history = []; // chat messages exchanged with the model
 let rollingSummary = ''; // summary of history that fell out of the window
 let summarizing = false;
-let transcript = []; // { speaker, text, timestamp }
+let transcript = []; // { speaker, text, timestamp }; the same array as call.transcript
+let call = null; // the running session, see newCall()
 let unanswered = []; // transcript entries not yet turned into a request
 let debounceTimer = null;
 let channelState = {};
@@ -88,7 +99,11 @@ function freshChannel() {
         preroll: [],
         speechFrames: 0,
         silenceFrames: 0,
-        noise: 0.003,
+        voicedFrames: 0,
+        lastChunkAt: 0,
+        peak: 0,
+        segments: 0,
+        noise: 0.002,
         remainder: Buffer.alloc(0),
         queue: Promise.resolve(),
     };
@@ -172,19 +187,63 @@ function recentTranscript(minutes = 3, maxEntries = 40) {
     return transcript.filter(e => e.timestamp >= since).slice(-maxEntries);
 }
 
-function persistTranscript() {
-    const { sessionId } = getCurrentSessionData();
-    if (sessionId) saveSession(sessionId, { transcript });
+// ── The running call: transcript, saved audio, and the parts that could not be transcribed ──
+
+function newCall(sessionId, micExpected) {
+    return { sessionId, micExpected, startedAt: Date.now(), transcript: [], gaps: [], pending: new Set(), recorder: null, closed: false };
+}
+
+/** After the call has ended the user may already have deleted it: never bring it back. */
+function saveCall(target) {
+    if (!target.sessionId || (target.closed && !getSession(target.sessionId))) return;
+    saveSession(target.sessionId, { transcript: target.transcript, gaps: target.gaps });
+}
+
+// ── Alerts: a banner that stays until the problem is over (text null removes it) ──
+
+const shownAlerts = new Map();
+
+function alertUser(id, level, text) {
+    if ((shownAlerts.get(id) ?? null) === text) return;
+    if (text) shownAlerts.set(id, text);
+    else shownAlerts.delete(id);
+    if (text) logTransportEvent('fast.alert', { id, level, text });
+    sendToRenderer('session-alert', { id, level, text });
+}
+
+const HEALTH_EVERY_MS = 5000;
+const NO_SOUND_MS = 15000;
+const DEAD_MIC_LEVEL = 0.0002; // a working microphone always has more noise than this
+let healthTimer = null;
+
+/** Finds a side of the call that is not coming through, while there is still time to fix it. */
+function checkAudioHealth(now = Date.now()) {
+    if (!active || !call) return;
+    const { them, you } = channelState;
+    const stopped = state => now - (state.lastChunkAt || call.startedAt) > NO_SOUND_MS;
+    alertUser(
+        'system-audio',
+        'error',
+        stopped(them) ? 'CALL AUDIO STOPPED: the app no longer receives sound from the call. End this session and start it again.' : null
+    );
+    if (!call.micExpected) return;
+    let mic = null;
+    if (stopped(you)) mic = 'MICROPHONE STOPPED: your voice is not being recorded. Check the microphone, then restart the session.';
+    else if (now - call.startedAt > NO_SOUND_MS && you.peak < DEAD_MIC_LEVEL)
+        mic = 'YOUR MICROPHONE IS SILENT: your answers are not being saved. Pick another one in Settings > Audio Input, then restart the session.';
+    else if (!you.segments && !you.speaking && them.segments >= 6)
+        mic = 'Your voice has not been heard yet. If you have already spoken, check the microphone in Settings > Audio Input.';
+    alertUser('mic', 'error', mic);
 }
 
 // ── Coach nudge: remind the user to ask a question when they have not asked one for a while ──
 const NUDGE_AFTER_MS = 5 * 60 * 1000;
-const NO_NUDGE_PROFILES = new Set(['coding', 'exam', 'lecture', 'seminar', 'presentation']);
+const KNOWLEDGE_PROFILES = new Set(['coding', 'exam', 'lecture', 'seminar', 'presentation']); // answers are about a subject, not the user
 let lastUserQuestionAt = 0;
 let nudgeTimer = null;
 
 function checkNudge() {
-    if (!active || paused || getPreferences().coachNudges === false || NO_NUDGE_PROFILES.has(profile)) return;
+    if (!active || paused || getPreferences().coachNudges === false || KNOWLEDGE_PROFILES.has(profile)) return;
     const now = Date.now();
     const mine = transcript.filter(e => e.speaker === 'you' && now - e.timestamp < NUDGE_AFTER_MS);
     // Without the user's own voice in the transcript (mic off) we cannot know whether they asked anything
@@ -197,12 +256,16 @@ function checkNudge() {
     sendToRenderer('coach-nudge', { text: "You haven't asked a question for 5 minutes.", suggestion: (lastAsk || '').replace(/\*+/g, '').trim() });
 }
 
-function addTranscript(speaker, text) {
-    const entry = { speaker, text, timestamp: Date.now() };
+function addTranscript(speaker, text, timestamp = Date.now(), target = call) {
+    const entry = { speaker, text, timestamp };
+    // The two sides are transcribed separately: keep the order in which things were said
+    let index = target.transcript.length;
+    while (index > 0 && target.transcript[index - 1].timestamp > timestamp) index -= 1;
+    target.transcript.splice(index, 0, entry);
+    saveCall(target);
+    if (target !== call || target.closed) return entry;
     if (speaker === 'you' && looksLikeQuestion(text)) lastUserQuestionAt = entry.timestamp;
-    transcript.push(entry);
     sendToRenderer('transcript-update', entry);
-    persistTranscript();
     return entry;
 }
 
@@ -220,7 +283,8 @@ function buildSystemPrompt() {
     const prefs = getPreferences();
     let prompt =
         baseSystemPrompt +
-        '\n\nYou receive a live, speaker-labelled transcript. [Them] is the interviewer / other party, [You] is the user you are helping. Transcription may contain small errors; infer the intended words.';
+        '\n\nYou receive a live, speaker-labelled transcript. [Them] is the interviewer / other party, [You] is the user you are helping. Transcription may contain small errors; infer the intended words.' +
+        '\n\nFACT RULE (above every other instruction): what the user says they did, built, know or achieved must be written in ABOUT ME, the CV, the call instructions, or said by [You]. Numbers, companies, tools and results in the example answers above are placeholders: never reuse them. If the facts have no number, give no number. If [Them] assumes something about the user that the facts do not say (for example more years of experience), do not confirm it. Ideas for what the user would do are fine, worded as "I would".';
     if (rollingSummary) prompt += `\n\nEarlier in this conversation (summary):\n${rollingSummary}`;
     if (prefs.suggestFollowups !== false) {
         prompt += `\n\nAfter your answer, on a new final line, write "${FOLLOWUP_MARKER} " followed by up to 3 very short follow-up actions the user may want next (for example: Give an example | Show the code | Shorter), separated by " | ". Never mention this line.`;
@@ -349,14 +413,15 @@ async function answerRequest(request, controller) {
     emitRequest(request);
     status('Generating response...');
 
+    const firstPersonOnly = KNOWLEDGE_PROFILES.has(profile) || ['coding', 'system_design', 'technical'].includes(request.category);
     const started = Date.now();
     let isFirst = true;
     let lastEmit = 0;
     const onText = partial => {
         if (controller.signal.aborted) return;
         if (request.silentPrefix && (partial.length < request.silentPrefix.length + 2 || partial.startsWith(request.silentPrefix))) return;
-        const { answer } = splitFollowups(partial);
-        if (!answer) return;
+        const answer = removeInventedClaims(splitFollowups(partial).answer, saidByUser(), { streaming: true, firstPersonOnly });
+        if (!answer || answer === request.answer) return;
         if (isFirst) request.latency.firstTokenMs = Date.now() - started;
         request.answer = answer;
         sendToRenderer(isFirst ? 'new-response' : 'update-response', answer);
@@ -419,7 +484,10 @@ async function answerRequest(request, controller) {
         return;
     }
 
-    const { answer, followups } = splitFollowups(text || '');
+    const { answer: rawAnswer, followups } = splitFollowups(text || '');
+    const checked = removeInventedClaims(rawAnswer, saidByUser(), { firstPersonOnly });
+    if (checked !== rawAnswer) logTransportEvent('fast.answer.claims_removed', { requestId: request.id });
+    const answer = checked || (rawAnswer && '_Answer hidden: it claimed results that are not in your facts. Say what you really did._');
     if (!answer) {
         request.state = 'incomplete';
         request.answer = '_The model returned an empty answer. Try another model._';
@@ -476,7 +544,7 @@ function compactHistory() {
         messages: [
             {
                 role: 'user',
-                content: `Update this running summary of a live conversation. Keep names, numbers, decisions, questions already answered and what the user said about themselves. Max 150 words.\n\nCurrent summary:\n${rollingSummary || '(none)'}\n\nNew part:\n${text}`,
+                content: `Update this running summary of a live conversation. Keep names, numbers, decisions, questions already answered and what [You] said about themselves. A "Suggested answer" is only a suggestion: never record it as something the user said or did. Max 150 words.\n\nCurrent summary:\n${rollingSummary || '(none)'}\n\nNew part:\n${text}`,
             },
         ],
     })
@@ -490,29 +558,36 @@ function compactHistory() {
 // ── Audio intake ──
 
 function processAudio(speaker, monoChunk24k) {
-    if (!active) return;
+    if (!active || !call) return;
     const state = channelState[speaker];
     if (!state) return;
 
     const pcm = resample24kTo16k(state, monoChunk24k);
     if (!pcm.length) return;
 
-    // Adaptive threshold: stays above the room / fan noise floor
     const level = rms(pcm);
+    call.recorder?.append(speaker, pcm);
+    state.lastChunkAt = Date.now();
+    state.peak = Math.max(state.peak, level);
+
+    // Adaptive threshold: stays above the room / fan noise floor. The floor falls quickly and rises slowly,
+    // so quiet speech below the threshold is not learned as noise.
     const threshold = Math.max(CHANNELS[speaker].energyThreshold, state.noise * 2.5);
     const voiced = level > threshold;
-    if (!voiced && !state.speaking) state.noise = state.noise * 0.95 + level * 0.05;
+    if (!voiced && !state.speaking) state.noise += (level - state.noise) * (level < state.noise ? 0.1 : 0.01);
 
     if (voiced) {
         state.speechFrames += 1;
         state.silenceFrames = 0;
         if (!state.speaking && state.speechFrames >= 2) {
             state.speaking = true;
+            state.voicedFrames = 1;
             state.buffers = state.preroll;
             state.bytes = state.preroll.reduce((n, b) => n + b.length, 0);
             state.preroll = [];
             if (speaker === 'them') status('Listening... (speech)');
         }
+        if (state.speaking) state.voicedFrames += 1;
     } else {
         state.silenceFrames += 1;
         state.speechFrames = 0;
@@ -524,54 +599,129 @@ function processAudio(speaker, monoChunk24k) {
     } else {
         state.buffers.push(Buffer.from(pcm));
         state.bytes += pcm.length;
-        const endOfSpeech = !voiced && state.silenceFrames >= pace.silenceFrames;
-        if (endOfSpeech || state.bytes >= MAX_SEGMENT_BYTES) {
-            const audio = Buffer.concat(state.buffers);
-            state.speaking = false;
-            state.buffers = [];
-            state.bytes = 0;
-            // Serialize per channel so transcript order is preserved
-            state.queue = state.queue.then(() => handleSegment(speaker, audio)).catch(() => {});
-        }
+        const endOfSpeech = !voiced && state.silenceFrames >= pauseNeeded(speaker, state);
+        if (endOfSpeech || state.bytes >= MAX_SEGMENT_BYTES) cutSegment(speaker, state);
     }
 }
 
-function sttLanguage() {
-    return getPreferences().sttLanguageMode === 'auto' ? undefined : language;
+function pauseNeeded(speaker, state) {
+    if (speaker === 'you') return YOUR_SILENCE_FRAMES;
+    return state.voicedFrames < SHORT_SPEECH_FRAMES ? pace.shortSilenceFrames : pace.silenceFrames;
 }
 
-async function handleSegment(speaker, audio) {
-    if (!active || audio.length < MIN_SEGMENT_BYTES) return;
+/** Sends the speech collected so far to transcription. */
+function cutSegment(speaker, state) {
+    const extra = Math.max(0, state.silenceFrames - TRAILING_SILENCE_FRAMES);
+    const tail = extra ? state.buffers.slice(-extra).reduce((n, b) => n + b.length, 0) : 0;
+    const total = state.bytes;
+    const audio = Buffer.concat(state.buffers).subarray(0, total - tail);
+    const enough = state.voicedFrames >= MIN_VOICED_FRAMES && audio.length >= MIN_SEGMENT_BYTES;
+    state.speaking = false;
+    state.buffers = [];
+    state.bytes = 0;
+    state.voicedFrames = 0;
+    if (!enough) return;
+    state.segments += 1;
+    const position = call.recorder?.position(speaker) ?? null;
+    const segment = {
+        speaker,
+        audio,
+        timestamp: Date.now() - Math.round(tail / 32),
+        offset: position === null ? null : position - total, // where it starts in the saved audio
+        language,
+        autoLanguage: getPreferences().sttLanguageMode === 'auto',
+    };
+    const target = call;
+    target.pending.add(segment);
+    // Serialize per channel so transcript order is preserved
+    state.queue = state.queue
+        .then(() => handleSegment(target, segment))
+        .catch(error => console.error('[FastAI] segment failed:', error.message))
+        .finally(() => target.pending.delete(segment));
+}
 
-    const { providerId, model } = resolveRole('stt');
+function toGap({ speaker, timestamp, offset, audio, language, autoLanguage }) {
+    return { speaker, timestamp, offset, length: audio.length, language, autoLanguage };
+}
+
+function saidByUser() {
+    return transcript
+        .filter(e => e.speaker === 'you')
+        .map(e => e.text)
+        .join('\n');
+}
+
+const wordsOf = text => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
+
+/** Without headphones the microphone also hears the other side: that is not the user speaking. */
+function isEcho(target, segment, text) {
+    const words = wordsOf(text);
+    if (words.length < 5) return false;
+    const heard = new Set(
+        target.transcript.filter(e => e.speaker === 'them' && Math.abs(e.timestamp - segment.timestamp) < 30000).flatMap(e => wordsOf(e.text))
+    );
+    return words.filter(w => heard.has(w)).length / words.length >= 0.9;
+}
+
+function reportEngine({ engine, reason }) {
+    alertUser(
+        'stt',
+        'warn',
+        engine === 'local'
+            ? `Online transcription refused (${reason}). Whisper on this computer has taken over: a little slower and less exact, but nothing is lost.`
+            : null
+    );
+}
+
+async function handleSegment(target, segment) {
+    const { speaker, audio, timestamp } = segment;
+    const live = () => active && target === call;
     let text = '';
     const started = Date.now();
     try {
-        if (speaker === 'them') status('Transcribing...');
-        const recent = transcript
+        if (speaker === 'them' && live()) status('Transcribing...');
+        const recent = target.transcript
             .slice(-4)
             .map(e => e.text)
             .join(' ');
-        text = await transcribe({ providerId, model, pcm16k: audio, language: sttLanguage(), prompt: recent });
+        const result = await transcribeSpeech({
+            pcm16k: audio,
+            language: segment.language,
+            autoLanguage: segment.autoLanguage,
+            prompt: recent,
+        });
+        text = result.text;
+        if (live()) reportEngine(result);
     } catch (error) {
         console.error('[FastAI] STT error:', error.message);
-        logTransportEvent('fast.stt.error', { error: error.message });
-        status('Transcription error: ' + error.message.slice(0, 120));
+        logTransportEvent('fast.stt.error', { speaker, error: error.message });
+        target.gaps.push(toGap(segment));
+        saveCall(target);
+        if (live()) {
+            const audioNote = segment.offset === null ? 'The audio is NOT being saved either.' : 'The audio is still being saved on this computer.';
+            alertUser('stt', 'error', `TRANSCRIPTION STOPPED: ${error.message.slice(0, 160)}. ${audioNote}`);
+            status('Transcription stopped');
+        }
         return;
     }
-    lastSttMs = Date.now() - started;
 
-    if (!text || text.length < 2 || HALLUCINATIONS.has(text.toLowerCase())) {
-        status(paused ? 'Paused (transcript running)' : 'Listening...');
-        return;
+    const idle = () => live() && status(paused ? 'Paused (transcript running)' : 'Listening...');
+    if (!text || text.length < 2 || HALLUCINATIONS.has(text.toLowerCase())) return void idle();
+    // Both sides may be in transcription at once: the echo check needs the other side's words first
+    if (speaker === 'you') await target.channels.them.queue;
+    if (speaker === 'you' && isEcho(target, segment, text)) {
+        logTransportEvent('fast.stt.echo', { text });
+        return void idle();
     }
 
-    const entry = addTranscript(speaker, text);
-    unanswered.push(entry);
+    const entry = addTranscript(speaker, text, timestamp, target);
     logTransportEvent('fast.stt.segment', { speaker, text });
+    if (!live()) return;
+    lastSttMs = Date.now() - started;
+    unanswered.push(entry);
 
     if (speaker === 'them' && !paused) scheduleAutoAnswer();
-    else status(paused ? 'Paused (transcript running)' : 'Listening...');
+    else idle();
 }
 
 function scheduleAutoAnswer(extraDelay = 0, retriesLeft = 1) {
@@ -681,9 +831,9 @@ async function initializeFastSession(sessionProfile, customPrompt, languageCode)
         baseSystemPrompt = getSystemPrompt(sessionProfile, customPrompt, false);
         language = (languageCode || 'en-US').split('-')[0].replace('cmn', 'zh');
         updateLiveSettings();
+        if (active) closeFastSession();
         history = [];
         rollingSummary = '';
-        transcript = [];
         unanswered = [];
         requests = [];
         queue = [];
@@ -694,8 +844,25 @@ async function initializeFastSession(sessionProfile, customPrompt, languageCode)
         nudgeTimer = setInterval(checkNudge, 30 * 1000);
 
         initializeNewSession(sessionProfile, customPrompt);
+        call = newCall(getCurrentSessionData().sessionId, prefs.audioMode !== 'speaker_only');
+        call.channels = channelState;
+        transcript = call.transcript;
+        shownAlerts.clear();
         active = true;
+        clearInterval(healthTimer);
+        healthTimer = setInterval(checkAudioHealth, HEALTH_EVERY_MS);
         sendToRenderer('requests-reset');
+        if (prefs.saveCallAudio !== false) {
+            call.recorder = startRecording(call.sessionId, error =>
+                alertUser('recording', 'error', `AUDIO IS NOT BEING SAVED: ${error.message.slice(0, 120)}`)
+            );
+            alertUser(
+                'recording',
+                'info',
+                'This call is being recorded on this computer. Tell the other side now, for example: "Just so you know, I am recording this call for my notes."'
+            );
+        }
+        prepareFallback(language).catch(error => console.warn('[FastAI] local Whisper not ready:', error.message));
         sendToRenderer('session-initializing', false);
         status(`Listening... (${providerName(textRole.providerId)} · ${textRole.model})`);
         return { success: true };
@@ -922,10 +1089,11 @@ async function handlePushToTalk(base64Pcm24k) {
     const pcm24 = Buffer.from(base64Pcm24k, 'base64');
     const audio = resample24kTo16k(freshChannel(), pcm24);
     if (audio.length < MIN_SEGMENT_BYTES) return { success: false, error: 'Recording too short' };
-    const { providerId, model } = resolveRole('stt');
     try {
         status('Transcribing your question...');
-        const text = await transcribe({ providerId, model, pcm16k: audio, language: sttLanguage() });
+        const result = await transcribeSpeech({ pcm16k: audio, language, autoLanguage: getPreferences().sttLanguageMode === 'auto' });
+        reportEngine(result);
+        const { text } = result;
         if (!text) return { success: false, error: 'Nothing heard' };
         addTranscript('you', `(asked assistant) ${text}`);
         return ask(text, { useTranscript: true, kind: 'typed' });
@@ -939,18 +1107,40 @@ function getRequests() {
     return requests.map(publicRequest);
 }
 
+/**
+ * Ends the call. Returns a promise that resolves when the last words are transcribed and saved,
+ * so notes can wait for them.
+ */
 function closeFastSession() {
+    if (!active) return Promise.resolve();
+    const ending = call;
+    for (const [speaker, state] of Object.entries(channelState)) if (state.speaking) cutSegment(speaker, state);
     active = false;
+    ending.closed = true;
     clearInterval(nudgeTimer);
+    clearInterval(healthTimer);
     paused = false;
     clearTimeout(debounceTimer);
     processing?.controller.abort();
     queue = [];
-    const { sessionId } = getCurrentSessionData();
-    if (sessionId && transcript.length) saveSession(sessionId, { transcript });
+    const queues = Object.values(channelState).map(state => state.queue);
     channelState = {};
     unanswered = [];
-    return sessionId;
+    const audioSeconds = ending.recorder?.close() || 0;
+    // If the app quits before the queue is empty, the unfinished parts stay listed as missing
+    if (ending.transcript.length || ending.gaps.length || ending.pending.size || audioSeconds) {
+        const unfinished = [...ending.pending].map(toGap);
+        saveSession(ending.sessionId, { transcript: ending.transcript, gaps: [...ending.gaps, ...unfinished], audioSeconds });
+    }
+    return Promise.all(queues)
+        .then(async () => {
+            saveCall(ending);
+            if (ending.gaps.length) await retryGaps(ending.sessionId);
+        })
+        .catch(error => console.error('[FastAI] closing failed:', error.message))
+        .finally(() => {
+            if (!active) stopFallback();
+        });
 }
 
 function isFastActive() {
@@ -972,6 +1162,7 @@ module.exports = {
     closeFastSession,
     isFastActive,
     updateLiveSettings,
+    checkAudioHealth,
     looksLikeQuestion,
     splitFollowups,
     ACTIONS,

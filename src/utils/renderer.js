@@ -6,6 +6,8 @@ let screenshotInterval = null;
 let audioContext = null;
 let audioProcessor = null;
 let micAudioProcessor = null;
+let micAudioContext = null;
+let micMediaStream = null;
 let audioBuffer = [];
 const SAMPLE_RATE = 24000;
 const AUDIO_CHUNK_DURATION = 0.1; // seconds
@@ -255,6 +257,120 @@ ipcRenderer.on('update-status', (event, status) => {
     cheatingDaddy.setStatus(status);
 });
 
+// ── Alerts shown over the live view until the problem is over ──
+const sessionAlerts = new Map(); // id -> { id, level: 'info' | 'warn' | 'error', text }
+
+function setAlert({ id, level, text }) {
+    // "Could not open the microphone" already says why there is no voice
+    if (id === 'mic' && sessionAlerts.has('mic-open')) return;
+    if (text) sessionAlerts.set(id, { id, level, text });
+    else sessionAlerts.delete(id);
+    window.dispatchEvent(new CustomEvent('cd-alerts'));
+}
+
+function clearAlerts() {
+    sessionAlerts.clear();
+    window.dispatchEvent(new CustomEvent('cd-alerts'));
+}
+
+ipcRenderer.on('session-alert', (event, alert) => setAlert(alert));
+
+// ── Microphone choice ──
+const MIC_PROCESSING = { sampleRate: SAMPLE_RATE, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+// An unused line input gives exact silence (about 0.00001); any real microphone has more noise than this
+const DEAD_INPUT_LEVEL = 0.0001;
+
+function openMicDevice(deviceId, processing = MIC_PROCESSING) {
+    return navigator.mediaDevices.getUserMedia({ audio: { ...processing, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) }, video: false });
+}
+
+/** All inputs. Windows lists its two default roles as the pseudo devices 'default' and 'communications'. */
+async function listAudioInputs() {
+    const read = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    let devices = await read();
+    if (devices.length && devices.every(d => !d.label)) {
+        // Names are hidden until an input has been opened once
+        (await openMicDevice('')).getTracks().forEach(t => t.stop());
+        devices = await read();
+    }
+    return devices;
+}
+
+async function listMicrophones() {
+    const devices = await listAudioInputs();
+    return devices.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map(d => ({ id: d.deviceId, label: d.label }));
+}
+
+/** True when the input delivers any signal at all, even just room noise. */
+async function inputIsAlive(deviceId, ms = 700) {
+    const stream = await openMicDevice(deviceId, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+    const context = new AudioContext();
+    try {
+        const analyser = context.createAnalyser();
+        analyser.fftSize = 2048;
+        context.createMediaStreamSource(stream).connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            analyser.getFloatTimeDomainData(samples);
+            if (Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length) > DEAD_INPUT_LEVEL) return true;
+        }
+        return false;
+    } finally {
+        stream.getTracks().forEach(t => t.stop());
+        context.close();
+    }
+}
+
+/**
+ * Opens the microphone chosen in Settings. On Automatic it takes the first input that gives a signal,
+ * starting with the one Windows uses for calls: the general default is often an unused line input.
+ */
+async function openMicrophone() {
+    const prefs = await storage.getPreferences();
+    const devices = await listAudioInputs();
+    if (prefs.micDeviceId) {
+        const chosen =
+            devices.find(d => d.deviceId === prefs.micDeviceId) || devices.find(d => prefs.micDeviceLabel && d.label === prefs.micDeviceLabel);
+        if (!chosen) throw new Error(`"${prefs.micDeviceLabel || 'The chosen microphone'}" is not connected`);
+        const stream = await openMicDevice(chosen.deviceId);
+        return { stream, label: chosen.label };
+    }
+    const rank = d => (d.deviceId === 'communications' ? 0 : d.deviceId === 'default' ? 1 : 2);
+    const ordered = [...devices].sort((a, b) => rank(a) - rank(b));
+    const seen = new Set();
+    for (const device of ordered) {
+        const name = device.label.replace(/^(Default|Communications) - /, '');
+        if (seen.has(name)) continue;
+        seen.add(name);
+        try {
+            if (await inputIsAlive(device.deviceId)) return { stream: await openMicDevice(device.deviceId), label: name };
+        } catch (error) {
+            console.warn(`Could not open "${name}":`, error.message);
+        }
+    }
+    // Nothing gives a signal (a muted headset, for example): use the normal one, the health check will warn
+    const stream = await openMicDevice(ordered[0]?.deviceId || '');
+    return { stream, label: stream.getAudioTracks()[0]?.label || '' };
+}
+
+async function startMicrophone() {
+    try {
+        const { stream, label } = await openMicrophone();
+        micMediaStream = stream;
+        console.log('Microphone capture started:', label);
+        setupMicProcessing(stream);
+    } catch (error) {
+        console.warn('Failed to open the microphone:', error);
+        setAlert({
+            id: 'mic-open',
+            level: 'error',
+            text: `YOUR VOICE IS NOT BEING RECORDED: ${error.message}. Pick a microphone in Settings > Audio Input, then restart the session.`,
+        });
+    }
+}
+
 async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium') {
     // Store the image quality for manual screenshots
     currentImageQuality = imageQuality;
@@ -287,23 +403,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             console.log('macOS screen capture started - audio handled by SystemAudioDump');
 
             if (audioMode === 'mic_only' || audioMode === 'both') {
-                let micStream = null;
-                try {
-                    micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: {
-                            sampleRate: SAMPLE_RATE,
-                            channelCount: 1,
-                            echoCancellation: true,
-                            noiseSuppression: true,
-                            autoGainControl: true,
-                        },
-                        video: false,
-                    });
-                    console.log('macOS microphone capture started');
-                    setupLinuxMicProcessing(micStream);
-                } catch (micError) {
-                    console.warn('Failed to get microphone access on macOS:', micError);
-                }
+                await startMicrophone();
             }
         } else if (isLinux) {
             // Linux - use display media for screen capture and try to get system audio
@@ -344,27 +444,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
 
             // Additionally get microphone input for Linux based on audio mode
             if (audioMode === 'mic_only' || audioMode === 'both') {
-                let micStream = null;
-                try {
-                    micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: {
-                            sampleRate: SAMPLE_RATE,
-                            channelCount: 1,
-                            echoCancellation: true,
-                            noiseSuppression: true,
-                            autoGainControl: true,
-                        },
-                        video: false,
-                    });
-
-                    console.log('Linux microphone capture started');
-
-                    // Setup audio processing for microphone on Linux
-                    setupLinuxMicProcessing(micStream);
-                } catch (micError) {
-                    console.warn('Failed to get microphone access on Linux:', micError);
-                    // Continue without microphone if permission denied
-                }
+                await startMicrophone();
             }
 
             console.log('Linux capture started - system audio:', mediaStream.getAudioTracks().length > 0, 'microphone mode:', audioMode);
@@ -391,23 +471,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             setupWindowsLoopbackProcessing();
 
             if (audioMode === 'mic_only' || audioMode === 'both') {
-                let micStream = null;
-                try {
-                    micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: {
-                            sampleRate: SAMPLE_RATE,
-                            channelCount: 1,
-                            echoCancellation: true,
-                            noiseSuppression: true,
-                            autoGainControl: true,
-                        },
-                        video: false,
-                    });
-                    console.log('Windows microphone capture started');
-                    setupLinuxMicProcessing(micStream);
-                } catch (micError) {
-                    console.warn('Failed to get microphone access on Windows:', micError);
-                }
+                await startMicrophone();
             }
         }
 
@@ -422,12 +486,12 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
     } catch (err) {
         console.error('Error starting capture:', err);
         cheatingDaddy.setStatus('error');
+        setAlert({ id: 'capture', level: 'error', text: `THE CALL IS NOT BEING HEARD: ${err.message}. End this session and start it again.` });
     }
 }
 
-function setupLinuxMicProcessing(micStream) {
-    // Setup microphone audio processing for Linux
-    const micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+function setupMicProcessing(micStream) {
+    micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
     const micSource = micAudioContext.createMediaStreamSource(micStream);
     const micProcessor = micAudioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
 
@@ -794,7 +858,7 @@ async function testAudio(seconds = 15, onLevel = () => {}) {
             errors.system = error.message || String(error);
         }
         try {
-            const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+            const { stream: mic } = await openMicrophone();
             streams.push(mic);
             addMeter('mic', mic);
         } catch (error) {
@@ -948,10 +1012,7 @@ async function togglePushToTalk() {
     }
 
     try {
-        pttStream = await navigator.mediaDevices.getUserMedia({
-            audio: { sampleRate: SAMPLE_RATE, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-            video: false,
-        });
+        ({ stream: pttStream } = await openMicrophone());
         pttContext = new AudioContext({ sampleRate: SAMPLE_RATE });
         const source = pttContext.createMediaStreamSource(pttStream);
         pttProcessor = pttContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
@@ -1023,11 +1084,15 @@ function stopCapture() {
         audioProcessor = null;
     }
 
-    // Clean up microphone audio processor (Linux only)
     if (micAudioProcessor) {
         micAudioProcessor.disconnect();
         micAudioProcessor = null;
     }
+    micAudioContext?.close();
+    micAudioContext = null;
+    micMediaStream?.getTracks().forEach(track => track.stop());
+    micMediaStream = null;
+    clearAlerts();
 
     if (audioContext) {
         audioContext.close();
@@ -1444,6 +1509,8 @@ const API_CHANNELS = new Set([
     'notes:export',
     'notes:markdown',
     'history:ask',
+    'recording:open',
+    'recording:retry',
     'session:save-notepad',
     'memory:reindex',
     'usage:summary',
@@ -1522,6 +1589,9 @@ const cheatingDaddy = {
     captureRegionScreenshot,
     grabScreenshot,
     testAudio,
+    listMicrophones,
+    getAlerts: () => [...sessionAlerts.values()],
+    dismissAlert: id => setAlert({ id, text: null }),
     togglePushToTalk,
     answerNow,
     transformLastResponse,

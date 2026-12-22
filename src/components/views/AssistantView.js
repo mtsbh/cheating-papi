@@ -82,6 +82,23 @@ export class AssistantView extends LitElement {
             flex: 1;
         }
 
+        .nudge.warn {
+            background: rgba(251, 191, 36, 0.14);
+            border-color: rgba(251, 191, 36, 0.5);
+        }
+
+        .nudge.error {
+            background: rgba(220, 38, 38, 0.85);
+            border: 2px solid #fecaca;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .nudge.error .nudge-x {
+            color: #ffffff;
+        }
+
         .nudge-x {
             border: none;
             background: none;
@@ -1203,6 +1220,7 @@ export class AssistantView extends LitElement {
         _viewRequestId: { state: true },
         _paused: { state: true },
         _nudge: { state: true },
+        _alerts: { state: true },
         _latency: { state: true },
         _attachments: { state: true },
         _skills: { state: true },
@@ -1447,6 +1465,10 @@ export class AssistantView extends LitElement {
             ipcRenderer.on('scroll-response-down', this.handleScrollDown);
         }
 
+        this._onAlerts = () => (this._alerts = window.cheatingDaddy?.getAlerts() || []);
+        window.addEventListener('cd-alerts', this._onAlerts);
+        this._onAlerts();
+
         const api = window.cheatingDaddy?.api;
         if (api) {
             this._unsubs = [
@@ -1492,6 +1514,7 @@ export class AssistantView extends LitElement {
     disconnectedCallback() {
         super.disconnectedCallback();
         window.removeEventListener('cd-auto-screenshots', this._onMonitorChange);
+        window.removeEventListener('cd-alerts', this._onAlerts);
         this._stopWaveformAnimation();
         (this._unsubs || []).forEach(off => off());
         this._unsubs = [];
@@ -1882,6 +1905,18 @@ export class AssistantView extends LitElement {
 
     _escape(text) {
         return String(text || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    }
+
+    _renderAlerts() {
+        const icons = { info: '●', warn: '⚠', error: '⛔' };
+        return (this._alerts || []).map(
+            a =>
+                html`<div class="nudge ${a.level}" role="alert">
+                    <span class="nudge-icon">${icons[a.level]}</span>
+                    <span class="nudge-text">${a.text}</span>
+                    <button class="nudge-x" title="Dismiss" @click=${() => cheatingDaddy.dismissAlert(a.id)}>×</button>
+                </div>`
+        );
     }
 
     _renderNudge() {
@@ -2316,7 +2351,7 @@ export class AssistantView extends LitElement {
                     : ''
             }
             ${this._renderLatency()} ${this._renderFollowUps()} ${this._renderRequests()} ${this._renderTranscript()} ${this._renderQuickActions()}
-            ${this._renderComposerExtras()} ${this._renderNudge()}
+            ${this._renderComposerExtras()} ${this._renderAlerts()} ${this._renderNudge()}
 
             <div class="input-bar" @dragover=${e => e.preventDefault()} @drop=${e => this.handleDrop(e)}>
                 ${

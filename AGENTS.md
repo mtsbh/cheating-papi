@@ -53,8 +53,7 @@ Follow these guidelines when working on UI code:
 
 ## Tests
 
-No automated tests yet. When a suite is added, run `npm test` before each
-commit. Until then, at minimum ensure `npm install` and `npm start` work after
+Run `npm test` before each commit (`tests/`, no Electron needed). Also ensure `npm install` and `npm start` work after
 merging upstream changes.
 
 ## Merging upstream PRs

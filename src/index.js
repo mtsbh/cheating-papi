@@ -29,6 +29,7 @@ app.whenReady().then(async () => {
     setupGeminiIpcHandlers(geminiSessionRef);
     require('./utils/documents').setupDocumentIpcHandlers();
     require('./utils/notes').setupNotesIpcHandlers();
+    require('./utils/recorder').setupRecorderIpcHandlers();
     require('./utils/modes').setupModesIpcHandlers();
     require('./utils/skills').setupSkillsIpcHandlers();
     require('./utils/insights').setupInsightsIpcHandlers();
@@ -54,6 +55,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
     stopMacOSAudioCapture();
     require('./utils/localai').closeLocalSession();
+    require('./utils/fastai').closeFastSession();
+    require('./utils/speech').stopFallback();
 });
 
 app.on('activate', () => {

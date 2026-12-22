@@ -9,6 +9,7 @@
         "package": "node --require ./scripts/extract-zip-fix.js node_modules/@electron-forge/cli/dist/electron-forge.js package",
         "make": "node --require ./scripts/extract-zip-fix.js node_modules/@electron-forge/cli/dist/electron-forge.js make",
         "publish": "node --require ./scripts/extract-zip-fix.js node_modules/@electron-forge/cli/dist/electron-forge.js publish",
+        "test": "node --test tests/*.test.js",
         "lint": "echo \"No linting configured\""
     },
     "keywords": [

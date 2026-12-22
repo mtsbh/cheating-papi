@@ -25,6 +25,9 @@ let currentProviderMode = 'fast';
 
 // Sessions with fewer answered questions than this are tests or false starts: they are not kept in Notes
 const MIN_ANSWERS_TO_KEEP = 2;
+// ...unless the call itself was real: this much saved audio or transcript is always kept
+const MIN_AUDIO_SECONDS_TO_KEEP = 180;
+const MIN_TRANSCRIPT_TO_KEEP = 10;
 
 /** Deletes a just-closed session that has almost nothing in it. Returns true when it was deleted. */
 function discardIfTrivial(sessionId) {
@@ -38,7 +41,8 @@ function discardIfTrivial(sessionId) {
             return answer && !answer.startsWith('**Error');
         }).length;
         const wroteNotes = String(session.notepad || '').trim().length > 0;
-        if (answered >= minimum || wroteNotes) return false;
+        const realCall = (session.audioSeconds || 0) >= MIN_AUDIO_SECONDS_TO_KEEP || (session.transcript || []).length >= MIN_TRANSCRIPT_TO_KEEP;
+        if (answered >= minimum || wroteNotes || realCall) return false;
         deleteSession(sessionId);
         console.log(`Session ${sessionId} not kept: ${answered} answer(s), fewer than ${minimum}`);
         sendToRenderer('notes-status', { sessionId, state: 'discarded', answered, minimum });
@@ -1431,13 +1435,16 @@ function setupGeminiIpcHandlers(geminiSessionRef) {
             stopMacOSAudioCapture();
             const closingSessionId = currentSessionId;
             // Fire-and-forget after the session ends: drop near-empty sessions, write notes for the rest
-            setTimeout(() => finishClosedSession(closingSessionId), 500);
+            const finish = () => setTimeout(() => finishClosedSession(closingSessionId), 500);
 
             if (currentProviderMode === 'fast') {
-                getFastAi().closeFastSession();
+                // The last words may still be on their way through speech-to-text
+                getFastAi().closeFastSession().then(finish);
                 closeTransportLog();
                 return { success: true, sessionId: closingSessionId };
             }
+
+            finish();
 
             if (currentProviderMode === 'cloud') {
                 closeCloud();
