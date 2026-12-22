@@ -1,7 +1,7 @@
 {
     "name": "cheating-daddy",
     "productName": "cheating-daddy",
-    "version": "0.9.7",
+    "version": "0.9.8",
     "description": "Cheating Papi, a fork of Cheating Daddy",
     "main": "src/index.js",
     "scripts": {
