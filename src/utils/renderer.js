@@ -1511,6 +1511,7 @@ const API_CHANNELS = new Set([
     'history:ask',
     'recording:open',
     'recording:retry',
+    'recording:speakers',
     'session:save-notepad',
     'memory:reindex',
     'usage:summary',

@@ -492,8 +492,25 @@ export class HistoryView extends LitElement {
                 gap: 6px;
             }
 
+            .who-select {
+                background: transparent;
+                border: none;
+                padding: 0;
+                font: inherit;
+                font-size: 10px;
+                font-weight: 700;
+                color: inherit;
+                cursor: pointer;
+            }
+
+            .who-select option {
+                color: #111;
+                background: #fff;
+            }
+
             .speaker-row {
                 display: flex;
+                flex-wrap: wrap;
                 gap: 6px;
                 align-items: center;
                 font-size: var(--font-size-xs);
@@ -565,6 +582,7 @@ export class HistoryView extends LitElement {
     }
 
     async openSession(sessionId) {
+        this._recordingMessage = '';
         try {
             const session = await cheatingDaddy.storage.getSession(sessionId);
             if (session) {
@@ -798,9 +816,16 @@ export class HistoryView extends LitElement {
         return 'Session';
     }
 
-    speaker(session, who) {
+    speaker(session, who, person) {
         const names = session.speakerNames || {};
-        return who === 'you' ? names.you || 'You' : names.them || 'Them';
+        if (who === 'you') return names.you || 'You';
+        const them = names.them || 'Them';
+        return person ? names[`them${person}`] || `${them} ${person}` : them;
+    }
+
+    /** Numbers of the people on the other side who have lines in this transcript. */
+    people(session) {
+        return [...new Set((session.transcript || []).map(e => e.person).filter(Boolean))].sort((a, b) => a - b);
     }
 
     getFilteredSessions() {
@@ -975,8 +1000,60 @@ export class HistoryView extends LitElement {
                       </button>`
                     : ''
             }
+            ${
+                s.audioSeconds
+                    ? html`<select
+                              class="control"
+                              title="How many people were on the other side?"
+                              @change=${e => (this._peopleCount = Number(e.target.value))}
+                          >
+                              <option value="0">People on their side: auto</option>
+                              ${[2, 3, 4, 5, 6].map(n => html`<option value=${n} ?selected=${this._peopleCount === n}>${n} people</option>`)}
+                          </select>
+                          <button class="control" ?disabled=${this._recordingBusy} @click=${() => this.separateSpeakers()}>
+                              ${this._separating ? 'Separating...' : 'Separate speakers'}
+                          </button>`
+                    : ''
+            }
             ${this._recordingMessage || ''}
         </div>`;
+    }
+
+    /** Runs on this computer; the first time it downloads two voice models (about 35 MB). */
+    async separateSpeakers() {
+        const id = this.selectedSessionId;
+        this._recordingBusy = this._separating = true;
+        this._recordingMessage = 'This can take several minutes. You can keep using the app.';
+        this.requestUpdate();
+        const result = await this.api.invoke('recording:speakers', id, this._peopleCount || 0);
+        this._recordingBusy = this._separating = false;
+        const people = result.data?.people;
+        if (!result.success) this._recordingMessage = result.error;
+        else if (people < 2) this._recordingMessage = 'Only one voice was found. If there were more, choose the number of people and try again.';
+        else this._recordingMessage = `${people} voices found. Check the names, then generate the notes again.`;
+        if (this.selectedSessionId === id) this.selectedSession = await cheatingDaddy.storage.getSession(id);
+        this.requestUpdate();
+    }
+
+    async setLinePerson(index, entry, person) {
+        const s = this.selectedSession;
+        const result = await this.api.invoke('notes:update', s.sessionId, { linePerson: { index, timestamp: entry.timestamp, person } });
+        if (result.success) this.selectedSession = result.data;
+        else this._recordingMessage = result.error;
+        this.requestUpdate();
+    }
+
+    renderWho(s, entry, index) {
+        if (entry.speaker === 'you') return html`<span class="who">${this.speaker(s, 'you')}</span>`;
+        const people = this.people(s);
+        const choices = [0, ...Array.from({ length: Math.min(8, Math.max(2, (people.at(-1) || 0) + 1)) }, (_, i) => i + 1)];
+        return html`<select
+            class="who who-select"
+            title="Who said this? Click to change"
+            @change=${e => this.setLinePerson(index, entry, Number(e.target.value))}
+        >
+            ${choices.map(n => html`<option value=${n} ?selected=${n === (entry.person || 0)}>${this.speaker(s, 'them', n)}</option>`)}
+        </select>`;
     }
 
     async openRecording() {
@@ -1040,12 +1117,21 @@ export class HistoryView extends LitElement {
                         .value=${s.speakerNames?.you || ''}
                         @change=${e => this.updateFields({ speakerNames: { ...(s.speakerNames || {}), you: e.target.value } })}
                     />
+                    ${this.people(s).map(
+                        n =>
+                            html`<input
+                                class="control"
+                                placeholder=${`${s.speakerNames?.them || 'Them'} ${n}`}
+                                .value=${s.speakerNames?.[`them${n}`] || ''}
+                                @change=${e => this.updateFields({ speakerNames: { ...(s.speakerNames || {}), [`them${n}`]: e.target.value } })}
+                            />`
+                    )}
                 </div>
                 ${transcript.map(
-                    entry => html`
+                    (entry, index) => html`
                         <div class="message-row ${entry.speaker === 'you' ? 'user' : 'them'}">
                             <div class="message">
-                                <span class="who">${this.speaker(s, entry.speaker)}</span>
+                                ${this.renderWho(s, entry, index)}
                                 <div class="message-body">${entry.text}</div>
                                 <div class="message-meta">${this.formatTime(entry.timestamp)}</div>
                             </div>

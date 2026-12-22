@@ -111,7 +111,7 @@ async function retryGaps(sessionId) {
         const session = getSession(sessionId);
         if (!session) break;
         const transcript = [...(session.transcript || [])];
-        if (text) transcript.push({ speaker: gap.speaker, text, timestamp: gap.timestamp });
+        if (text) transcript.push({ speaker: gap.speaker, text, timestamp: gap.timestamp, offset: gap.offset, length: gap.length });
         transcript.sort((a, b) => a.timestamp - b.timestamp);
         const gaps = (session.gaps || []).filter(g => !(g.speaker === gap.speaker && g.timestamp === gap.timestamp));
         saveSession(sessionId, { transcript, gaps });

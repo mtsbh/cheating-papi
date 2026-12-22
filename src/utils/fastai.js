@@ -256,8 +256,9 @@ function checkNudge() {
     sendToRenderer('coach-nudge', { text: "You haven't asked a question for 5 minutes.", suggestion: (lastAsk || '').replace(/\*+/g, '').trim() });
 }
 
-function addTranscript(speaker, text, timestamp = Date.now(), target = call) {
-    const entry = { speaker, text, timestamp };
+/** place: where the speech is in the saved audio, so the people in it can be told apart after the call. */
+function addTranscript(speaker, text, timestamp = Date.now(), target = call, place = {}) {
+    const entry = { speaker, text, timestamp, ...place };
     // The two sides are transcribed separately: keep the order in which things were said
     let index = target.transcript.length;
     while (index > 0 && target.transcript[index - 1].timestamp > timestamp) index -= 1;
@@ -714,7 +715,7 @@ async function handleSegment(target, segment) {
         return void idle();
     }
 
-    const entry = addTranscript(speaker, text, timestamp, target);
+    const entry = addTranscript(speaker, text, timestamp, target, segment.offset === null ? {} : { offset: segment.offset, length: audio.length });
     logTransportEvent('fast.stt.segment', { speaker, text });
     if (!live()) return;
     lastSttMs = Date.now() - started;

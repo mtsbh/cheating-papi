@@ -30,6 +30,7 @@ app.whenReady().then(async () => {
     require('./utils/documents').setupDocumentIpcHandlers();
     require('./utils/notes').setupNotesIpcHandlers();
     require('./utils/recorder').setupRecorderIpcHandlers();
+    require('./utils/speakers').setupSpeakersIpcHandlers();
     require('./utils/modes').setupModesIpcHandlers();
     require('./utils/skills').setupSkillsIpcHandlers();
     require('./utils/insights').setupInsightsIpcHandlers();

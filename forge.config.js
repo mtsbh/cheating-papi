@@ -3,7 +3,8 @@ const { FuseV1Options, FuseVersion } = require('@electron/fuses');
 
 module.exports = {
     packagerConfig: {
-        asar: true,
+        // The speaker separation library loads its DLLs from disk
+        asar: { unpack: '**/node_modules/sherpa-onnx-*/**' },
         extraResource: ['./src/assets/SystemAudioDump'],
         name: 'Cheating Papi',
         icon: 'src/assets/logo',

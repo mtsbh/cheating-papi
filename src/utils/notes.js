@@ -12,11 +12,16 @@ const appWindow = () => BrowserWindow.getAllWindows().find(w => !w.isDestroyed()
 const { getSession, saveSession, getAllSessions, deleteSession, getPreferences } = require('../storage');
 const { resolveRole, isProviderReady, streamChat, PROVIDERS } = require('./providers');
 
+const { MAX_PEOPLE } = require('./speakers');
+
 const MAX_SESSION_CHARS = 60000;
 
-function speakerName(session, speaker) {
+/** person is set when the other side is more than one person (see speakers.js). */
+function speakerName(session, speaker, person) {
     const names = session.speakerNames || {};
-    return speaker === 'you' ? names.you || 'You' : names.them || 'Them';
+    if (speaker === 'you') return names.you || 'You';
+    const them = names.them || 'Them';
+    return person ? names[`them${person}`] || `${them} ${person}` : them;
 }
 
 function sessionToText(session, maxChars = MAX_SESSION_CHARS) {
@@ -26,7 +31,7 @@ function sessionToText(session, maxChars = MAX_SESSION_CHARS) {
         lines.push('TRANSCRIPT');
         const gaps = (session.gaps || []).map(g => ({ ...g, missing: true }));
         for (const entry of [...session.transcript, ...gaps].sort((a, b) => a.timestamp - b.timestamp)) {
-            const name = speakerName(session, entry.speaker);
+            const name = speakerName(session, entry.speaker, entry.person);
             lines.push(
                 entry.missing ? `[MISSING: about ${Math.ceil(entry.length / 32000)} s of ${name}, not transcribed]` : `[${name}]: ${entry.text}`
             );
@@ -69,6 +74,12 @@ const DEFAULT_TEMPLATE = `## Summary
 ## Follow-up email
 A short ready-to-send email from the user, placeholders like [Name] where unknown.`;
 
+function peopleNote(session) {
+    const names = [...new Set((session.transcript || []).filter(e => e.person).map(e => speakerName(session, e.speaker, e.person)))];
+    if (names.length < 2) return '';
+    return ` The other party is ${names.length} different people: ${names.map(n => `"${n}"`).join(', ')}. In the notes say which of them asked or promised each thing.`;
+}
+
 /** Builds notes markdown. Does not save unless save=true. */
 async function writeNotes(sessionId, { focus = '' } = {}) {
     const session = getSession(sessionId);
@@ -82,7 +93,7 @@ async function writeNotes(sessionId, { focus = '' } = {}) {
     try {
         template = require('./modes').getNoteTemplate(profile);
     } catch {}
-    const prompt = `You write concise post-call notes. The call type is "${profile}". "${speakerName(session, 'you')}" is the user, "${speakerName(session, 'them')}" is the other party.
+    const prompt = `You write concise post-call notes. The call type is "${profile}". "${speakerName(session, 'you')}" is the user, "${speakerName(session, 'them')}" is the other party.${peopleNote(session)}
 Write in the language the conversation was held in. Scale the length to the conversation.
 Only the TRANSCRIPT is what was actually said. "ASSISTANT SUGGESTIONS" and "SCREEN ANALYSES" were shown privately to the user and "MY OWN NOTES" are the user's reminders: never present them as said in the call, and never invent questions, names or numbers. Lines marked [MISSING] are speech that was not captured: start the Summary by saying what is missing, never guess it, and never describe the user's answers, experience or results unless a transcript line of theirs says so (this includes the follow-up email). If there is no transcript, say the notes are based on the assistant's suggestions only.
 The FIRST line must be "# " followed by a short descriptive title (max 8 words) based on the content.
@@ -189,7 +200,7 @@ function sessionToMarkdown(session) {
     if (session.transcript?.length) {
         parts.push('## Transcript', '');
         for (const e of session.transcript)
-            parts.push(`**${speakerName(session, e.speaker)}** (${new Date(e.timestamp).toLocaleTimeString()}): ${e.text}  `);
+            parts.push(`**${speakerName(session, e.speaker, e.person)}** (${new Date(e.timestamp).toLocaleTimeString()}): ${e.text}  `);
         parts.push('');
     }
     if (session.conversationHistory?.length) {
@@ -325,6 +336,18 @@ function updateSessionFields(sessionId, fields) {
             them: String(fields.speakerNames.them || '').slice(0, 40),
             you: String(fields.speakerNames.you || '').slice(0, 40),
         };
+        for (let n = 1; n <= MAX_PEOPLE; n++) {
+            const name = String(fields.speakerNames[`them${n}`] || '').slice(0, 40);
+            if (name) update.speakerNames[`them${n}`] = name;
+        }
+    }
+    // The user corrects who said one line; person 0 means "just Them"
+    if (fields.linePerson && typeof fields.linePerson === 'object') {
+        const { index, timestamp, person } = fields.linePerson;
+        const line = session.transcript?.[index];
+        if (line?.timestamp !== timestamp || line.speaker !== 'them') throw new Error('The transcript has changed, open the session again');
+        if (!Number.isInteger(person) || person < 0 || person > MAX_PEOPLE) throw new Error('Invalid person');
+        update.transcript = session.transcript.map((e, i) => (i === index ? { ...e, person: person || undefined } : e));
     }
     if (typeof fields.notesMarkdown === 'string') {
         update.notes = { ...(session.notes || {}), markdown: fields.notesMarkdown.slice(0, 200000), editedAt: Date.now() };
@@ -492,4 +515,4 @@ function setupNotesIpcHandlers() {
     );
 }
 
-module.exports = { sessionToText, generateNotes, setupNotesIpcHandlers, sessionToMarkdown, purgeOldSessions };
+module.exports = { sessionToText, speakerName, updateSessionFields, generateNotes, setupNotesIpcHandlers, sessionToMarkdown, purgeOldSessions };

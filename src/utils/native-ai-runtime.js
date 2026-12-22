@@ -426,6 +426,7 @@ module.exports = {
     ensureWhisperModel,
     getAvailablePort,
     getModelsDirectory,
+    installVerifiedFile,
     startNativeServer,
     stopNativeServer,
     waitForServer,

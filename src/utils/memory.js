@@ -33,12 +33,12 @@ function saveIndex() {
 }
 
 function sessionText(session) {
-    const names = session.speakerNames || {};
+    const { speakerName } = require('./notes');
     const parts = [];
     if (session.title) parts.push(`Title: ${session.title}`);
     if (session.notes?.markdown) parts.push(session.notes.markdown);
     if (session.notepad) parts.push(`My notes: ${session.notepad}`);
-    for (const e of session.transcript || []) parts.push(`${e.speaker === 'you' ? names.you || 'You' : names.them || 'Them'}: ${e.text}`);
+    for (const e of session.transcript || []) parts.push(`${speakerName(session, e.speaker, e.person)}: ${e.text}`);
     for (const t of session.conversationHistory || []) parts.push(`Suggested answer: ${t.ai_response}`);
     if (session.kind === 'manual' && session.notes?.markdown) parts.push(session.notes.markdown);
     return parts.join('\n');
