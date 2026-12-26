@@ -12,6 +12,7 @@ const { logTransportEvent } = require('./transportLogger');
 const { startRecording, retryGaps } = require('./recorder');
 const { prepareFallback, transcribeSpeech, stopFallback } = require('./speech');
 const { removeInventedClaims } = require('./grounding');
+const { namesFrom, speechPrompt, isPromptEcho, termsFromAi } = require('./vocabulary');
 
 // One frame is ~100 ms. Every segment costs one speech-to-text request and free tiers allow few per day,
 // so a pause has to be this long before the speech is sent. Very short bursts ("Okay, so...") wait longer
@@ -39,6 +40,10 @@ const PREROLL_FRAMES = 4; // ~400 ms kept before speech onset so first words are
 const MAX_HISTORY_MESSAGES = 16;
 const MAX_REQUESTS = 200;
 const FOLLOWUP_MARKER = '>>>';
+const FRESH_MS = 2 * 60 * 1000; // what was said longer ago is no longer what the user has to answer now
+const REPEAT_MS = 3 * 60 * 1000; // the same question within this time already has its answer on screen
+const TRAILING_OFF_MS = 4000; // "Have you ever worked for..." : time to finish the sentence
+const LAST_WORDS_MS = 8000; // longest wait for speech that is still being transcribed
 
 // Whisper tends to hallucinate these on noise / silence
 const HALLUCINATIONS = new Set([
@@ -163,6 +168,7 @@ function isNoise(text) {
     if (!t) return true;
     const words = t.replace(/\?/g, ' ').split(/\s+/).filter(Boolean);
     if (new Set(words).size <= 2 && !t.includes('?')) return true;
+    if (/^(ok(ay)?|right|yes|yeah|yep|no|hello|hi|hey|alright|you know|huh|mm+|hmm+|добре|нали|ало)\s*\?+$/u.test(t)) return true;
     return /^(hi|hello|hey|thanks?|thank you|ok(ay)?|good|great|perfect|right|yes|no|bye|здравейте|здрасти|благодаря|мерси|добре|супер|чао)( [a-zа-я]+){0,3}$/u.test(
         t
     );
@@ -178,6 +184,28 @@ function guessCategory(text) {
     return 'general';
 }
 
+const FILLER_WORDS = new Set(
+    'a an the so but and or do does did you your yours i we they it its this that these those to of in on at for with is are was were be been have has had can could would will should just also then well okay ok yes no please me my us our there any some'.split(
+        ' '
+    )
+);
+
+function contentWords(text) {
+    const words =
+        String(text)
+            .toLowerCase()
+            .match(/[\p{L}\p{N}'+#]+/gu) || [];
+    return new Set(words.filter(w => !FILLER_WORDS.has(w)));
+}
+
+/** The same question again, allowing for small differences. One new word that matters makes it a new question. */
+function isSameQuestion(question, earlier) {
+    const now = contentWords(question);
+    const before = contentWords(earlier);
+    if (now.size < 2 || [...now].some(w => !before.has(w))) return false;
+    return now.size / before.size >= 0.6;
+}
+
 function formatEntries(entries) {
     return entries.map(e => `[${CHANNELS[e.speaker]?.label || e.speaker}]: ${e.text}`).join('\n');
 }
@@ -187,10 +215,34 @@ function recentTranscript(minutes = 3, maxEntries = 40) {
     return transcript.filter(e => e.timestamp >= since).slice(-maxEntries);
 }
 
+/** The unanswered talk that is still going on: back from now until the first long silence. */
+function freshUnanswered() {
+    let after = Date.now();
+    let start = unanswered.length;
+    while (start > 0 && after - unanswered[start - 1].timestamp <= FRESH_MS) after = unanswered[--start].timestamp;
+    return unanswered.slice(start);
+}
+
+/** Questions from the other side whose answer is on screen, or on its way. */
+function recentQuestions() {
+    const since = Date.now() - REPEAT_MS;
+    return requests.filter(r => (r.kind === 'auto' || r.kind === 'manual') && r.state !== 'incomplete' && r.createdAt >= since).map(r => r.question);
+}
+
 // ── The running call: transcript, saved audio, and the parts that could not be transcribed ──
 
 function newCall(sessionId, micExpected) {
-    return { sessionId, micExpected, startedAt: Date.now(), transcript: [], gaps: [], pending: new Set(), recorder: null, closed: false };
+    return {
+        sessionId,
+        micExpected,
+        startedAt: Date.now(),
+        transcript: [],
+        gaps: [],
+        pending: new Set(),
+        recorder: null,
+        speechPrompt: '',
+        closed: false,
+    };
 }
 
 /** After the call has ended the user may already have deleted it: never bring it back. */
@@ -362,6 +414,7 @@ function createRequest({ question, kind, content, role = 'text', category, paren
 function enqueue(request, { priority = false } = {}) {
     if (!request) return;
     request.state = 'waiting';
+    request.queuedAt = Date.now();
     queue = queue.filter(id => id !== request.id);
     if (priority) queue.unshift(request.id);
     else queue.push(request.id);
@@ -373,8 +426,19 @@ function blockedByPause(request) {
     return paused && (request.kind === 'auto' || request.kind === 'manual');
 }
 
+/** After a pause or a slow provider the talk has moved on: leave the question to the user's click. */
+function shelveOldQuestions() {
+    for (const request of requests) {
+        if (request.kind !== 'auto' || request.state !== 'waiting' || Date.now() - request.queuedAt <= FRESH_MS) continue;
+        request.state = 'to_answer';
+        queue = queue.filter(id => id !== request.id);
+        emitRequest(request);
+    }
+}
+
 async function processQueue() {
     if (processing || !active) return;
+    if (!paused) shelveOldQuestions();
     const nextIndex = queue.findIndex(id => {
         const r = requests.find(x => x.id === id);
         return r && !blockedByPause(r);
@@ -681,15 +745,12 @@ async function handleSegment(target, segment) {
     const started = Date.now();
     try {
         if (speaker === 'them' && live()) status('Transcribing...');
-        const recent = target.transcript
-            .slice(-4)
-            .map(e => e.text)
-            .join(' ');
+        // Never send earlier speech as the prompt: Whisper then repeats it as if it was said again
         const result = await transcribeSpeech({
             pcm16k: audio,
             language: segment.language,
             autoLanguage: segment.autoLanguage,
-            prompt: recent,
+            prompt: target.speechPrompt,
         });
         text = result.text;
         if (live()) reportEngine(result);
@@ -708,6 +769,10 @@ async function handleSegment(target, segment) {
 
     const idle = () => live() && status(paused ? 'Paused (transcript running)' : 'Listening...');
     if (!text || text.length < 2 || HALLUCINATIONS.has(text.toLowerCase())) return void idle();
+    if (isPromptEcho(text, target.speechPrompt)) {
+        logTransportEvent('fast.stt.prompt_echo', { text });
+        return void idle();
+    }
     // Both sides may be in transcription at once: the echo check needs the other side's words first
     if (speaker === 'you') await target.channels.them.queue;
     if (speaker === 'you' && isEcho(target, segment, text)) {
@@ -734,6 +799,7 @@ async function judgeWithAi(themEntries) {
     const target = fastModelFor(resolveRole('text').providerId);
     const context = formatEntries(recentTranscript(3, 14));
     const latest = formatEntries(themEntries);
+    const answered = recentQuestions().slice(-6);
     const started = Date.now();
     const raw = await streamChat({
         ...target,
@@ -743,9 +809,12 @@ async function judgeWithAi(themEntries) {
             {
                 role: 'system',
                 content:
-                    'You decide whether the latest speech from [Them] in a live call contains a question or task that [You] (the user) should answer now. Ignore small talk, rhetorical asides, statements, questions aimed at someone else, and things already answered. Also answer false for: noise or garbled fragments (a lone word or name, repeated words, unclear audio); greetings and thanks; sound or microphone checks; and procedural instructions from an automated or AI interviewer that need an action rather than an answer ("please read the words on your screen", "finish the next step", "click continue", "we will now begin"). A practice or warm-up question that asks for an answer (e.g. "say your name and the role") is a question. If [Them] is clearly mid-thought (announced a list or scenario and has not asked yet), set incomplete to true. Reply with JSON only: {"answer": boolean, "incomplete": boolean, "question": "the question rewritten clearly, merging back-to-back questions", "category": "behavioral|coding|system_design|technical|negotiation|general"}',
+                    'You decide whether the latest speech from [Them] in a live call contains a question or task that [You] (the user) should answer now. Ignore small talk, rhetorical asides, statements, statements about the user made to a third person, questions aimed at someone else, and things already answered. If the latest speech only repeats or rewords a question from "Already answered", answer false; a new detail or a deeper follow-up is a new question. Also answer false for: noise or garbled fragments (a lone word or name, repeated words, unclear audio); greetings and thanks; sound or microphone checks; and procedural instructions from an automated or AI interviewer that need an action rather than an answer ("please read the words on your screen", "finish the next step", "click continue", "we will now begin"). A practice or warm-up question that asks for an answer (e.g. "say your name and the role") is a question. If [Them] is clearly mid-thought (announced a list or scenario and has not asked yet), set incomplete to true. Reply with JSON only: {"answer": boolean, "incomplete": boolean, "question": "the question rewritten clearly, merging back-to-back questions", "category": "behavioral|coding|system_design|technical|negotiation|general"}',
             },
-            { role: 'user', content: `Recent conversation:\n${context}\n\nLatest from [Them]:\n${latest}` },
+            {
+                role: 'user',
+                content: `${answered.length ? `Already answered:\n${answered.map(q => `- ${q}`).join('\n')}\n\n` : ''}Recent conversation:\n${context}\n\nLatest from [Them]:\n${latest}`,
+            },
         ],
     });
     const json = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
@@ -754,6 +823,7 @@ async function judgeWithAi(themEntries) {
 
 async function detectRequest(retriesLeft) {
     if (!active || paused) return;
+    unanswered = freshUnanswered();
     const entries = unanswered.slice();
     const themEntries = entries.filter(e => e.speaker === 'them');
     if (themEntries.length === 0) return;
@@ -761,6 +831,12 @@ async function detectRequest(retriesLeft) {
     if (isNoise(combined)) {
         unanswered = unanswered.filter(e => !entries.includes(e));
         status('Listening...');
+        return;
+    }
+
+    if (retriesLeft > 0 && /(\.\.\.|…)\s*$/.test(combined)) {
+        status('Listening... (waiting for the full question)');
+        scheduleAutoAnswer(TRAILING_OFF_MS, retriesLeft - 1);
         return;
     }
 
@@ -799,8 +875,15 @@ async function detectRequest(retriesLeft) {
     }
 
     // A newer segment may have arrived while the judge was thinking: take everything up to now
-    const taken = unanswered.slice();
+    const taken = freshUnanswered();
+    // Another check, or the Answer button, may already have used this speech
+    if (!active || paused || !taken.some(e => e.speaker === 'them')) return;
     unanswered = [];
+    if (recentQuestions().some(earlier => isSameQuestion(question, earlier))) {
+        logTransportEvent('fast.question.repeated', { question });
+        status('Same question again: the answer is already on screen');
+        return;
+    }
     const transcriptText = formatEntries(taken);
     const request = createRequest({
         question,
@@ -815,6 +898,41 @@ async function detectRequest(retriesLeft) {
     request.latency.judgeMs = judgeMs;
     if (autoAnswerMode !== 'manual') enqueue(request);
     else status('New question detected: press Answer');
+}
+
+/** Finishes transcribing what the other side is saying right now, so an answer never misses the last words. */
+async function catchLastWords() {
+    const state = channelState.them;
+    if (!state || !call) return;
+    if (state.speaking) cutSegment('them', state);
+    if (![...call.pending].some(s => s.speaker === 'them')) return;
+    status('Catching the last words...');
+    let timer;
+    await Promise.race([state.queue, new Promise(resolve => (timer = setTimeout(resolve, LAST_WORDS_MS)))]);
+    clearTimeout(timer);
+}
+
+function nothingToAnswer() {
+    const why = shownAlerts.get('stt') ? ' Transcription has a problem: see the alert.' : '';
+    return { success: false, error: `Nothing new was heard in the last 2 minutes.${why}` };
+}
+
+/** Terms for speech-to-text: names from the call instructions at once, the words of the field a moment later. */
+function prepareVocabulary(target, instructions) {
+    const text = String(instructions || '');
+    const names = namesFrom(text);
+    const use = terms => {
+        target.speechPrompt = speechPrompt(terms);
+        saveSession(target.sessionId, { speechPrompt: target.speechPrompt });
+    };
+    if (names.length) use(names);
+    if (text.trim().length < 40) return;
+    const model = fastModelFor(resolveRole('text').providerId);
+    termsFromAi(messages => streamChat({ ...model, maxTokens: 2000, temperature: 0, messages }), text)
+        .then(terms => {
+            if (terms.length && !target.closed) use([...terms, ...names]);
+        })
+        .catch(error => console.warn('[FastAI] vocabulary failed, using names only:', error.message));
 }
 
 // ── Public API ──
@@ -863,6 +981,7 @@ async function initializeFastSession(sessionProfile, customPrompt, languageCode)
                 'This call is being recorded on this computer. Tell the other side now, for example: "Just so you know, I am recording this call for my notes."'
             );
         }
+        prepareVocabulary(call, customPrompt);
         prepareFallback(language).catch(error => console.warn('[FastAI] local Whisper not ready:', error.message));
         sendToRenderer('session-initializing', false);
         status(`Listening... (${providerName(textRole.providerId)} · ${textRole.model})`);
@@ -929,7 +1048,7 @@ async function ask(text, { useTranscript = true, images = [], kind = 'typed', la
     if (useTranscript) {
         // The last two minutes of the call, plus anything older that was never answered
         const recent = recentTranscript(2, 12);
-        const older = unanswered.filter(e => !recent.includes(e));
+        const older = freshUnanswered().filter(e => !recent.includes(e));
         const entries = [...older, ...recent].sort((a, b) => a.timestamp - b.timestamp);
         if (entries.length) prefix = `Recent transcript:\n${formatEntries(entries)}\n\n`;
         unanswered = [];
@@ -978,7 +1097,12 @@ async function runAction(kind, instruction) {
     const prompt = action ? action.prompt : String(instruction || '').slice(0, 4000);
     if (!prompt) return { success: false, error: 'Empty action' };
     const minutes = action ? action.minutes : 5;
+    if (kind === 'what_to_answer') {
+        await catchLastWords();
+        if (!active) return { success: false, error: 'No active session' };
+    }
     const window = recentTranscript(minutes, 400);
+    if (kind === 'what_to_answer' && !window.length) return nothingToAnswer();
     const transcriptText = window.length ? `Transcript of the last ${minutes} minutes:\n${formatEntries(window)}\n\n` : '';
     unanswered = [];
     const request = createRequest({
@@ -1041,18 +1165,25 @@ function followUp(parentId, text) {
     return { success: true, requestId: request?.id };
 }
 
+let answeringNow = false; // a second press while waiting must not give a second answer
+
 async function answerNow() {
     if (!active) return { success: false, error: 'No active session' };
     if (paused) return { success: false, error: 'Paused: resume to answer' };
     clearTimeout(debounceTimer);
     // Oldest unanswered manual request first, else whatever was said last
-    const pending = requests.find(r => r.state === 'to_answer');
+    const pending = requests.find(r => r.state === 'to_answer' && Date.now() - r.createdAt <= FRESH_MS);
     if (pending) return answerRequestNow(pending.id);
-    let entries = unanswered.slice();
-    if (!entries.length) {
+    if (answeringNow) return { success: false, error: 'Catching the last words...' };
+    answeringNow = true;
+    await catchLastWords().finally(() => (answeringNow = false));
+    clearTimeout(debounceTimer); // the last words have just scheduled an automatic check
+    if (!active || paused) return { success: false, error: 'No active session' };
+    let entries = freshUnanswered();
+    if (!entries.some(e => e.speaker === 'them')) {
         const lastThem = [...transcript].reverse().find(e => e.speaker === 'them');
-        if (!lastThem) return { success: false, error: 'Nothing to answer yet' };
-        entries = [lastThem];
+        if (!lastThem || Date.now() - lastThem.timestamp > FRESH_MS) return nothingToAnswer();
+        entries = [lastThem, ...entries];
     }
     unanswered = [];
     const transcriptText = formatEntries(entries);
@@ -1092,7 +1223,12 @@ async function handlePushToTalk(base64Pcm24k) {
     if (audio.length < MIN_SEGMENT_BYTES) return { success: false, error: 'Recording too short' };
     try {
         status('Transcribing your question...');
-        const result = await transcribeSpeech({ pcm16k: audio, language, autoLanguage: getPreferences().sttLanguageMode === 'auto' });
+        const result = await transcribeSpeech({
+            pcm16k: audio,
+            language,
+            autoLanguage: getPreferences().sttLanguageMode === 'auto',
+            prompt: call.speechPrompt,
+        });
         reportEngine(result);
         const { text } = result;
         if (!text) return { success: false, error: 'Nothing heard' };

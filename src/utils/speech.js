@@ -61,13 +61,25 @@ async function startServer() {
     return starting;
 }
 
-async function transcribeLocally(pcm16k) {
+/** Whisper can loop and write one sentence several times in a row: keep it once. */
+function cleanSpeech(text) {
+    const sentences = text.replace(/^[\s,.;:]+/, '').match(/[^.?!…]+[.?!…]*\s*/g) || [];
+    const words = s => (s.toLowerCase().match(/[\p{L}\p{N}']+/gu) || []).join(' ');
+    return sentences
+        .filter((s, i) => !i || words(s).split(' ').length < 4 || words(s) !== words(sentences[i - 1]))
+        .join('')
+        .trim();
+}
+
+async function transcribeLocally(pcm16k, prompt) {
     const { baseUrl } = await startServer();
     const form = new FormData();
     form.append('file', new Blob([createWavBuffer(pcm16k)], { type: 'audio/wav' }), 'speech.wav');
     form.append('response_format', 'json');
     form.append('temperature', '0.0');
     form.append('language', 'en');
+    if (prompt) form.append('prompt', prompt);
+    form.append('no_timestamps', 'true'); // with timestamps a short window makes it loop on one sentence
     // Whisper always works on a 30 s window (1500 steps). Sizing it to the real length is about 3x faster.
     const steps = Math.ceil((pcm16k.length / 32000) * 50) + 128;
     form.append('audio_ctx', String(Math.max(384, Math.min(1500, steps))));
@@ -90,7 +102,7 @@ async function transcribeSpeech({ pcm16k, language, autoLanguage = false, prompt
         try {
             const { providerId, model } = resolveRole('stt');
             const text = await transcribe({ providerId, model, pcm16k, language: autoLanguage ? undefined : language, prompt });
-            return { text, engine: 'cloud', reason: '' };
+            return { text: cleanSpeech(text), engine: 'cloud', reason: '' };
         } catch (error) {
             const daily = error.status === 429 && /per day|RPD|ASD/i.test(error.message);
             cloudProblem = daily
@@ -106,7 +118,7 @@ async function transcribeSpeech({ pcm16k, language, autoLanguage = false, prompt
     }
     if (!isEnglish(language)) throw new Error(`${cloudProblem}; the built-in Whisper only understands English`);
     try {
-        return { text: await transcribeLocally(pcm16k), engine: 'local', reason: cloudProblem };
+        return { text: cleanSpeech(await transcribeLocally(pcm16k, prompt)), engine: 'local', reason: cloudProblem };
     } catch (error) {
         throw new Error(`${cloudProblem}; Whisper on this computer failed too: ${error.message}`);
     }
@@ -117,4 +129,4 @@ function stopFallback() {
     server = null;
 }
 
-module.exports = { prepareFallback, transcribeSpeech, stopFallback };
+module.exports = { prepareFallback, transcribeSpeech, cleanSpeech, stopFallback };

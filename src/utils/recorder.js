@@ -95,14 +95,18 @@ function readSegment(sessionId, speaker, offset, length) {
 /** Transcribes the parts that failed during the call, from the saved audio. Stops at the first failure. */
 async function retryGaps(sessionId) {
     const { transcribeSpeech } = require('./speech');
-    const todo = (getSession(sessionId)?.gaps || []).filter(g => typeof g.offset === 'number');
+    const { isPromptEcho } = require('./vocabulary');
+    const saved = getSession(sessionId);
+    const prompt = saved?.speechPrompt || '';
+    const todo = (saved?.gaps || []).filter(g => typeof g.offset === 'number');
     let recovered = 0;
     let error = '';
     for (const gap of todo) {
         let text;
         try {
             const pcm16k = readSegment(sessionId, gap.speaker, gap.offset, gap.length);
-            ({ text } = await transcribeSpeech({ pcm16k, language: gap.language, autoLanguage: gap.autoLanguage }));
+            ({ text } = await transcribeSpeech({ pcm16k, language: gap.language, autoLanguage: gap.autoLanguage, prompt }));
+            if (isPromptEcho(text, prompt)) text = '';
         } catch (e) {
             error = e.message;
             break;
